@@ -6,14 +6,16 @@ import { useSession, signOut } from "next-auth/react";
 import { usePathname } from "next/navigation";
 import {
   Bell,
+  BookOpen,
   Calendar,
   HelpCircle,
   LayoutDashboard,
   LogOut,
   MessageSquare,
   MoreHorizontal,
-  Settings,
   Shield,
+  UserCheck,
+  Users,
   User as UserIcon,
   X,
 } from "lucide-react";
@@ -21,8 +23,34 @@ import { cn } from "@/lib/utils";
 
 type NavItem = {
   name: string;
+  /** Texto corto para la barra inferior en celular */
+  shortName?: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  admin: "Administrador",
+  admin_director: "Directivo",
+  teacher: "Profesor/a",
+  student: "Estudiante",
+};
+
+// "MACARENA BARRAUD" -> "Macarena Barraud"; "Barraud, Macarena" -> "Macarena Barraud"
+const formatName = (name?: string | null) => {
+  const raw = (name || "").trim();
+  const ordered = raw.includes(",")
+    ? `${raw.split(",").slice(1).join(" ").trim()} ${raw.split(",")[0].trim()}`
+    : raw;
+  return ordered.toLowerCase().replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
+};
+
+// Iniciales para el avatar: primer nombre + apellido (ej: "Macarena Barraud" -> "MB")
+const getInitials = (name?: string | null) => {
+  const parts = (name || "U").split(/\s+/).filter(Boolean);
+  const first = parts[0]?.[0] || "U";
+  const last = parts.length > 1 ? parts[parts.length - 1][0] : "";
+  return `${first}${last}`.toUpperCase();
 };
 
 const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
@@ -45,31 +73,53 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   }, [pathname]);
 
   const isAuthPage = pathname?.includes("/auth/");
+  const role = session?.user?.role;
+
+  // "Mis materias" lleva a la sección propia de cada rol
+  const subjectsHref =
+    role === "teacher"
+      ? "/campus/teacher/subjects"
+      : role === "student"
+        ? "/campus/student/subjects"
+        : null;
 
   const mainNavigation: NavItem[] = [
-    { name: "Cursos", href: "/campus/dashboard", icon: LayoutDashboard },
+    { name: "Inicio", href: "/campus/dashboard", icon: LayoutDashboard },
+    ...(subjectsHref
+      ? [{ name: "Mis materias", shortName: "Materias", href: subjectsHref, icon: BookOpen }]
+      : []),
     { name: "Calendario", href: "/campus/calendar", icon: Calendar },
   ];
 
   const accountNavigation: NavItem[] = [
     { name: "Perfil", href: "/campus/profile", icon: UserIcon },
-    { name: "Notificaciones", href: "/campus/notifications", icon: Bell },
+    { name: "Notificaciones", shortName: "Avisos", href: "/campus/notifications", icon: Bell },
   ];
+
+  // Un ítem queda activo también en sus subpáginas (ej: una materia dentro de "Mis materias").
+  // Inicio y Panel admin solo con la ruta exacta, porque otras rutas cuelgan de ellos.
+  const EXACT_MATCH = ["/campus/dashboard", "/campus/admin"];
+  const isActive = (href: string) =>
+    pathname === href || (!EXACT_MATCH.includes(href) && !!pathname?.startsWith(`${href}/`));
 
   const settingsNavigation: NavItem[] = [
-    ...(session?.user?.role === "admin"
+    ...(role === "admin"
       ? [
-          { name: "Configuración", href: "/campus/settings", icon: Settings },
-          { name: "Panel Admin", href: "/campus/admin", icon: Shield },
-          { name: "Centro de Soporte", href: "/campus/admin/support", icon: MessageSquare },
+          { name: "Panel admin", href: "/campus/admin", icon: Shield },
+          { name: "Usuarios", href: "/campus/settings/users", icon: Users },
+          { name: "Materias", href: "/campus/settings/subjects", icon: BookOpen },
+          { name: "Alumnos pendientes", href: "/campus/admin/students", icon: UserCheck },
+          { name: "Soporte y mantenimiento", href: "/campus/admin/support", icon: MessageSquare },
         ]
       : []),
-    ...(session?.user?.role === "admin_director"
-      ? [{ name: "Estudiantes Pendientes", href: "/campus/admin/students", icon: Shield }]
+    ...(role === "admin_director"
+      ? [{ name: "Alumnos pendientes", href: "/campus/admin/students", icon: UserCheck }]
       : []),
   ];
 
-  const supportNavigation: NavItem[] = [{ name: "Soporte", href: "/campus/support", icon: HelpCircle }];
+  // El admin atiende el soporte desde "Soporte y mantenimiento"; no necesita crear tickets
+  const supportNavigation: NavItem[] =
+    role === "admin" ? [] : [{ name: "Soporte", href: "/campus/support", icon: HelpCircle }];
 
   const handleLogout = async () => {
     await signOut({ callbackUrl: "/" });
@@ -91,7 +141,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
       <div className="space-y-1">
         {items.map((item) => {
           const Icon = item.icon;
-          const active = pathname === item.href;
+          const active = isActive(item.href);
 
           return (
             <Link
@@ -127,8 +177,19 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     <div className="h-full overflow-hidden bg-white">
       <div className="flex h-full flex-col">
         <div className="border-b border-slate-200 px-5 py-4">
-          <h1 className="mt-1.5 text-base font-semibold text-slate-900">Panel principal</h1>
-          <p className="mt-1 text-sm text-slate-500">Accesos, navegación y herramientas del campus.</p>
+          <Link href="/campus/profile" onClick={onNavigate} className="group flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#4c0519] text-sm font-bold text-amber-300 shadow-sm">
+              {getInitials(formatName(session?.user?.name))}
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold text-slate-900 group-hover:text-[#4c0519]">
+                {formatName(session?.user?.name) || "Usuario"}
+              </span>
+              <span className="block truncate text-xs text-slate-500">
+                {(role && ROLE_LABELS[role]) || "Usuario"}
+              </span>
+            </span>
+          </Link>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-4 py-4">
@@ -136,21 +197,19 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
             <NavSection title="Menú" items={mainNavigation} onNavigate={onNavigate} />
             <NavSection title="Cuenta" items={accountNavigation} onNavigate={onNavigate} />
             {settingsNavigation.length > 0 && (
-              <NavSection title="Ajustes" items={settingsNavigation} onNavigate={onNavigate} />
+              <NavSection title="Administración" items={settingsNavigation} onNavigate={onNavigate} />
             )}
-            <NavSection title="Soporte" items={supportNavigation} onNavigate={onNavigate} />
+            {supportNavigation.length > 0 && (
+              <NavSection title="Soporte" items={supportNavigation} onNavigate={onNavigate} />
+            )}
           </div>
         </nav>
 
         <div className="border-t border-slate-200 p-4">
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-sm font-semibold text-slate-900">{session?.user?.name || "Usuario"}</p>
-          </div>
-
           <button
             type="button"
             onClick={handleLogout}
-            className="mt-3 flex w-full items-center gap-3 rounded-2xl border border-transparent px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:border-red-100 hover:bg-red-50 hover:text-red-700"
+            className="flex w-full items-center gap-3 rounded-2xl border border-transparent px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:border-red-100 hover:bg-red-50 hover:text-red-700"
           >
             <LogOut className="h-5 w-5 text-slate-400" />
             <span>Salir</span>
@@ -165,9 +224,9 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   }
 
   return (
-    <div className="dashboard-shell min-h-screen bg-slate-50">
+    <div className="dashboard-shell bg-slate-50">
       {isSidebarOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="fixed inset-0 z-[70] flex lg:hidden">
           <div className="relative h-full w-[88vw] max-w-80 shrink-0 bg-white shadow-2xl">
             <button
               type="button"
@@ -183,15 +242,15 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
         </div>
       )}
 
-      <div className="flex min-h-screen w-full items-stretch">
-        <aside className="hidden lg:block lg:w-[292px] lg:shrink-0 lg:self-start xl:w-[304px]">
-          <div className="dashboard-sidebar sticky top-0 h-[100dvh] overflow-hidden border-r border-slate-200 bg-white">
+      <div className="flex min-h-[calc(100dvh-4rem)] w-full items-stretch">
+        <aside className="hidden border-r border-slate-200 bg-white lg:block lg:w-[292px] lg:shrink-0 xl:w-[304px]">
+          <div className="dashboard-sidebar sticky overflow-hidden bg-white">
             <Sidebar />
           </div>
         </aside>
 
         <main className="dashboard-main min-w-0 flex-1">
-          <div className="min-h-[100dvh] w-full px-3 pb-24 pt-3 sm:px-4 sm:pt-4 md:px-5 md:pt-5 lg:px-6 lg:pb-6 xl:px-7">
+          <div className="min-h-[calc(100dvh-4rem)] w-full px-3 pb-24 pt-3 sm:px-4 sm:pt-4 md:px-5 md:pt-5 lg:px-6 lg:pb-6 xl:px-7">
             {children}
           </div>
         </main>
@@ -201,18 +260,19 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
         <div className="flex items-center justify-around px-2 py-1.5 sm:py-2">
           {[...mainNavigation, ...accountNavigation].map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === item.href;
+            const active = isActive(item.href);
 
             return (
               <Link
                 key={item.name}
                 href={item.href}
                 className={cn(
-                  "flex min-w-0 flex-col items-center justify-center rounded-2xl px-3 py-2 text-[11px] font-medium transition-colors",
-                  isActive ? "bg-yellow-50 text-yellow-700" : "text-slate-500 hover:text-slate-700"
+                  "flex min-w-0 flex-1 flex-col items-center justify-center rounded-2xl px-1 py-1.5 text-[11px] font-medium transition-colors",
+                  active ? "bg-yellow-50 text-yellow-700" : "text-slate-500 hover:text-slate-700"
                 )}
               >
-                <Icon className="mb-1 h-5 w-5" />
+                <Icon className="mb-0.5 h-5 w-5" />
+                <span className="max-w-full truncate">{item.shortName || item.name}</span>
               </Link>
             );
           })}
@@ -220,20 +280,13 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
           <button
             onClick={() => setShowMobileMenu(!showMobileMenu)}
             className={cn(
-              "flex flex-col items-center justify-center rounded-2xl px-3 py-2 text-[11px] font-medium transition-colors",
+              "flex min-w-0 flex-1 flex-col items-center justify-center rounded-2xl px-1 py-1.5 text-[11px] font-medium transition-colors",
               showMobileMenu ? "bg-yellow-50 text-yellow-700" : "text-slate-500 hover:text-slate-700"
             )}
             title="Más opciones"
           >
-            <MoreHorizontal className="mb-1 h-5 w-5" />
-          </button>
-
-          <button
-            onClick={handleLogout}
-            className="flex flex-col items-center justify-center rounded-2xl px-3 py-2 text-[11px] font-medium text-slate-500 transition-colors hover:text-red-700"
-            title="Cerrar sesión"
-          >
-            <LogOut className="mb-1 h-5 w-5" />
+            <MoreHorizontal className="mb-0.5 h-5 w-5" />
+            <span>Más</span>
           </button>
         </div>
 
@@ -247,7 +300,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
               <div className="space-y-2">
                 {settingsNavigation.map((item) => {
                   const Icon = item.icon;
-                  const isActive = pathname === item.href;
+                  const active = isActive(item.href);
 
                   return (
                     <Link
@@ -256,7 +309,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
                       onClick={() => setShowMobileMenu(false)}
                       className={cn(
                         "flex items-center gap-3 rounded-2xl border px-4 py-3 transition-colors",
-                        isActive
+                        active
                           ? "border-yellow-200 bg-yellow-50 text-yellow-700"
                           : "border-transparent text-slate-600 hover:bg-slate-50"
                       )}
@@ -269,7 +322,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
                 {supportNavigation.map((item) => {
                   const Icon = item.icon;
-                  const isActive = pathname === item.href;
+                  const active = isActive(item.href);
 
                   return (
                     <Link
@@ -278,7 +331,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
                       onClick={() => setShowMobileMenu(false)}
                       className={cn(
                         "flex items-center gap-3 rounded-2xl border px-4 py-3 transition-colors",
-                        isActive
+                        active
                           ? "border-yellow-200 bg-yellow-50 text-yellow-700"
                           : "border-transparent text-slate-600 hover:bg-slate-50"
                       )}
@@ -288,6 +341,15 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
                     </Link>
                   );
                 })}
+
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-3 rounded-2xl border border-transparent px-4 py-3 text-left text-slate-600 transition-colors hover:bg-red-50 hover:text-red-700"
+                >
+                  <LogOut className="h-5 w-5" />
+                  <span>Cerrar sesión</span>
+                </button>
               </div>
             </div>
           </div>

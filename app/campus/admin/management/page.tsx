@@ -138,7 +138,8 @@ const MateriasView = () => {
       const res = await fetch('/api/subjects');
       if (res.ok) {
         const data = await res.json();
-        setSubjects(data || []);
+        // La API responde { success, data: [...] }
+        setSubjects(Array.isArray(data) ? data : data.data || []);
       }
     } catch (error) {
       console.error('Error fetching subjects:', error);

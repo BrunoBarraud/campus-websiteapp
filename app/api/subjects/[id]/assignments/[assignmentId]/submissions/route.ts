@@ -1,6 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/app/lib/supabaseClient";
 import { requireRole } from "@/app/lib/auth";
+import {
+  requireSession,
+  canManageSubject,
+  canViewSubject,
+} from "@/app/lib/auth/routeGuards";
+
+/**
+ * Verifica que la tarea exista y pertenezca a la materia de la URL.
+ * Evita que alguien combine una materia propia con una tarea de otra materia.
+ */
+async function assignmentBelongsToSubject(assignmentId: string, subjectId: string) {
+  const { data } = await supabaseAdmin
+    .from("assignments")
+    .select("id")
+    .eq("id", assignmentId)
+    .eq("subject_id", subjectId)
+    .maybeSingle();
+  return !!data;
+}
 
 const normalizeSubmission = (submission: any) => {
   if (!submission) return submission;
@@ -15,10 +34,20 @@ export async function GET(
   { params }: { params: Promise<{ id: string; assignmentId: string }> }
 ) {
   try {
-    const currentUser = await requireRole(["admin", "teacher", "student"]);
-    const { assignmentId } = await params;
+    const guard = await requireSession(["admin", "teacher", "student"]);
+    if (!guard.ok) return guard.response;
+    const currentUser = guard.user;
+    const { id: subjectId, assignmentId } = await params;
+
+    if (!(await assignmentBelongsToSubject(assignmentId, subjectId))) {
+      return NextResponse.json({ error: "Tarea no encontrada" }, { status: 404 });
+    }
 
     if (currentUser.role === "student") {
+      if (!(await canViewSubject(currentUser, subjectId))) {
+        return NextResponse.json({ error: "No estás inscripto en esta materia" }, { status: 403 });
+      }
+
       const { data: submission, error } = await supabaseAdmin
         .from("assignment_submissions")
         .select(
@@ -49,6 +78,11 @@ export async function GET(
       return NextResponse.json(normalizeSubmission(submission || null));
     }
 
+    // Profesor: solo puede ver las entregas de sus propias materias
+    if (!(await canManageSubject(currentUser, subjectId))) {
+      return NextResponse.json({ error: "No sos el profesor de esta materia" }, { status: 403 });
+    }
+
     const { data: submissions, error } = await supabaseAdmin
       .from("assignment_submissions")
       .select(
@@ -66,7 +100,8 @@ export async function GET(
         student:users!assignment_submissions_student_id_fkey(id, name, email, avatar_url)
       `
       )
-      .eq("assignment_id", assignmentId);
+      .eq("assignment_id", assignmentId)
+      .order("submitted_at", { ascending: false });
 
     if (error) {
       return NextResponse.json(
@@ -89,12 +124,17 @@ export async function POST(
 ) {
   try {
     const currentUser = await requireRole(["student"]);
-    const { assignmentId } = await params;
+    const { id: subjectId, assignmentId } = await params;
+
+    if (!(await canViewSubject({ id: currentUser.id, role: currentUser.role }, subjectId))) {
+      return NextResponse.json({ error: "No estás inscripto en esta materia" }, { status: 403 });
+    }
 
     const { data: assignment, error: assignmentError } = await supabaseAdmin
       .from("assignments")
       .select("id, due_date, is_active")
       .eq("id", assignmentId)
+      .eq("subject_id", subjectId)
       .single();
 
     if (assignmentError || !assignment || !assignment.is_active) {
@@ -233,9 +273,26 @@ export async function PUT(
   { params }: { params: Promise<{ id: string; assignmentId: string }> }
 ) {
   try {
-    await requireRole(["admin", "teacher"]);
-    const { assignmentId } = await params;
-    const { submission_id, score, feedback } = await request.json();
+    const guard = await requireSession(["admin", "teacher"]);
+    if (!guard.ok) return guard.response;
+    const { id: subjectId, assignmentId } = await params;
+
+    // Solo el profesor de la materia (o un admin) puede calificar
+    if (!(await canManageSubject(guard.user, subjectId))) {
+      return NextResponse.json({ error: "No sos el profesor de esta materia" }, { status: 403 });
+    }
+
+    if (!(await assignmentBelongsToSubject(assignmentId, subjectId))) {
+      return NextResponse.json({ error: "Tarea no encontrada" }, { status: 404 });
+    }
+
+    const { submission_id, score: rawScore, feedback } = await request.json();
+    const score =
+      rawScore === null || rawScore === undefined || rawScore === "" ? null : Number(rawScore);
+
+    if (score !== null && !Number.isFinite(score)) {
+      return NextResponse.json({ error: "La calificación debe ser un número" }, { status: 400 });
+    }
 
     if (!submission_id) {
       return NextResponse.json(
@@ -275,7 +332,7 @@ export async function PUT(
     const maxScore = assignmentInfo.max_score;
     if (score !== null && maxScore && (score < 0 || score > maxScore)) {
       return NextResponse.json(
-        { error: `La calificaciÃ³n debe estar entre 0 y ${maxScore}` },
+        { error: `La calificación debe estar entre 0 y ${maxScore}` },
         { status: 400 }
       );
     }

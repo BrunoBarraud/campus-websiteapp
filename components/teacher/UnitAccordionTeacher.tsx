@@ -573,7 +573,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
   }
 
   return (
-    <div className="space-y-5 pb-20">
+    <div className="space-y-5 pb-6">
       {error && (
         <div className="bg-red-100 text-red-700 px-4 py-2 rounded mb-4 text-center">
           {error}
@@ -586,7 +586,8 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
             <div className="mx-auto w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-3">
               <BookOpen className="w-6 h-6 text-slate-600" />
             </div>
-            <p className="font-medium">No hay unidades disponibles aún.</p>
+            <p className="font-medium">Todavía no hay unidades.</p>
+            <p className="mt-1 text-sm">Usá «Nueva unidad» para crear la primera.</p>
           </div>
         )}
 
@@ -595,7 +596,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
             key={unit.id}
             className={`overflow-hidden rounded-2xl border transition-all duration-300 ${
               expandedUnit === unit.id
-                ? "border-indigo-200 bg-white shadow-lg ring-1 ring-indigo-50"
+                ? "border-yellow-200 bg-white shadow-lg ring-1 ring-yellow-50"
                 : unit.is_visible === false
                   ? "border-dashed border-slate-300 bg-white opacity-90 shadow-sm"
                   : "border-slate-200 bg-white shadow-sm hover:border-slate-300"
@@ -620,7 +621,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                 <div
                   className={`p-2 rounded-lg transition-colors ${
                     expandedUnit === unit.id
-                      ? "bg-indigo-100 text-indigo-600"
+                      ? "bg-yellow-100 text-yellow-700"
                       : "bg-slate-100 text-slate-500 group-hover:bg-slate-200"
                   }`}
                 >
@@ -632,7 +633,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                   </div>
                   <h3
                     className={`text-lg font-bold transition-colors ${
-                      expandedUnit === unit.id ? "text-indigo-900" : "text-slate-700"
+                      expandedUnit === unit.id ? "text-[#4c0519]" : "text-slate-700"
                     }`}
                   >
                     {unit.title}
@@ -651,7 +652,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                 <button
                   type="button"
                   onClick={(e) => handleToggleVisibility(e, unit)}
-                  className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                  className="p-2 text-slate-400 hover:text-yellow-700 hover:bg-yellow-50 rounded-lg transition-colors"
                   title={unit.is_visible === false ? "Hacer visible" : "Ocultar a alumnos"}
                 >
                   {unit.is_visible === false ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -663,7 +664,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                     e.stopPropagation();
                     setEditingUnit(unit);
                   }}
-                  className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                  className="p-2 text-slate-400 hover:text-yellow-700 hover:bg-yellow-50 rounded-lg transition-colors"
                   title="Editar unidad"
                 >
                   <Edit3 className="w-4 h-4" />
@@ -681,7 +682,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                 <div
                   className={`transform transition-transform duration-300 p-1 rounded-full ${
                     expandedUnit === unit.id
-                      ? "rotate-180 bg-indigo-50 text-indigo-600"
+                      ? "rotate-180 bg-yellow-50 text-yellow-700"
                       : "text-slate-400"
                   }`}
                 >
@@ -702,14 +703,14 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                   sections[unit.id].map((section) => (
                     <div
                       key={section.id}
-                      className="group/item flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition-all duration-200 hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-100/50 md:flex-row md:items-center"
+                      className="group/item flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition-all duration-200 hover:border-yellow-300 hover:shadow-md hover:shadow-yellow-100/50 md:flex-row md:items-center"
                     >
                       <div className="mb-1 flex w-full items-center gap-4 md:mb-0 md:w-auto">
-                        <div className="rounded-2xl border border-slate-100 bg-slate-50 p-2.5 transition-colors group-hover/item:border-indigo-100 group-hover/item:bg-indigo-50">
+                        <div className="rounded-2xl border border-slate-100 bg-slate-50 p-2.5 transition-colors group-hover/item:border-yellow-100 group-hover/item:bg-yellow-50">
                           {section.content_type === "assignment" ? (
                             <ListChecks className="w-5 h-5 text-amber-600" />
                           ) : section.content_type === "forum" ? (
-                            <MessageSquare className="w-5 h-5 text-indigo-600" />
+                            <MessageSquare className="w-5 h-5 text-yellow-700" />
                           ) : (
                             <FileText className="w-5 h-5 text-red-500" />
                           )}
@@ -718,7 +719,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                           <div className="mb-1 inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
                             {getSectionTypeLabel(section)}
                           </div>
-                          <p className="truncate font-semibold text-slate-700 transition-colors group-hover/item:text-indigo-700">
+                          <p className="truncate font-semibold text-slate-700 transition-colors group-hover/item:text-yellow-700">
                             {section.title}
                           </p>
                           <p className="mt-1 flex items-center gap-2 text-xs font-medium text-slate-400">
@@ -754,7 +755,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                           <button
                             type="button"
                             onClick={() => openForum(String(section.forum_id))}
-                            className="text-slate-400 hover:text-indigo-600 px-3 py-2 rounded-lg hover:bg-indigo-50 transition-all text-sm font-semibold"
+                            className="text-slate-400 hover:text-yellow-700 px-3 py-2 rounded-lg hover:bg-yellow-50 transition-all text-sm font-semibold"
                           >
                             Ver foro
                           </button>
@@ -764,7 +765,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                           <button
                             type="button"
                             onClick={() => openAssignmentSubmissions(String(section.assignment_id))}
-                            className="text-slate-400 hover:text-indigo-600 px-3 py-2 rounded-lg hover:bg-indigo-50 transition-all text-sm font-semibold"
+                            className="text-slate-400 hover:text-yellow-700 px-3 py-2 rounded-lg hover:bg-yellow-50 transition-all text-sm font-semibold"
                           >
                             Ver entregas
                           </button>
@@ -772,7 +773,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
 
                         {section.file_url ? (
                           <a
-                            className="text-slate-400 hover:text-indigo-600 p-2 rounded-lg hover:bg-indigo-50 transition-all"
+                            className="text-slate-400 hover:text-yellow-700 p-2 rounded-lg hover:bg-yellow-50 transition-all"
                             title="Descargar / Ver"
                             href={`/api/files/download?url=${encodeURIComponent(section.file_url)}${section.file_name ? `&name=${encodeURIComponent(section.file_name)}` : ""}`}
                             target="_blank"
@@ -794,7 +795,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                                 content: section.content || "",
                               })
                             }
-                            className="text-slate-400 hover:text-indigo-600 p-2 rounded-lg hover:bg-indigo-50 transition-all"
+                            className="text-slate-400 hover:text-yellow-700 p-2 rounded-lg hover:bg-yellow-50 transition-all"
                             title="Editar"
                           >
                             <Edit3 className="w-5 h-5" />
@@ -824,10 +825,10 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
 
                 <button
                   onClick={() => setShowAddSection(unit.id)}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 p-4 font-semibold text-slate-600 transition-all duration-200 hover:border-indigo-300 hover:bg-indigo-50/30"
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 p-4 font-semibold text-slate-600 transition-all duration-200 hover:border-yellow-300 hover:bg-yellow-50/30"
                   type="button"
                 >
-                  <BookOpen className="w-5 h-5 text-indigo-600" />
+                  <BookOpen className="w-5 h-5 text-yellow-700" />
                   Agregar sección
                 </button>
               </div>
@@ -956,7 +957,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                       type="checkbox"
                       checked={newSection.allow_student_answers}
                       onChange={(e) => setNewSection({ ...newSection, allow_student_answers: e.target.checked })}
-                      className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      className="mt-1 h-4 w-4 rounded border-slate-300 text-yellow-700 focus:ring-yellow-500"
                     />
                     <div>
                       <div className="text-sm font-medium text-slate-800">Permitir respuestas entre estudiantes</div>
@@ -968,7 +969,7 @@ const UnitAccordionTeacher: React.FC<UnitAccordionProps> = ({
                       type="checkbox"
                       checked={newSection.require_approval}
                       onChange={(e) => setNewSection({ ...newSection, require_approval: e.target.checked })}
-                      className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      className="mt-1 h-4 w-4 rounded border-slate-300 text-yellow-700 focus:ring-yellow-500"
                     />
                     <div>
                       <div className="text-sm font-medium text-slate-800">Requerir aprobaciÃ³n de preguntas</div>

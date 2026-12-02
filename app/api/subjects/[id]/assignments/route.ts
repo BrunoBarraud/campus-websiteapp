@@ -1,123 +1,138 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/app/lib/supabaseClient';
-import { requireRole, requireSubjectTeacher } from '@/app/lib/permissions';
+import {
+  requireSession,
+  canManageSubject,
+  canViewSubject,
+} from '@/app/lib/auth/routeGuards';
 
-// GET - Obtener asignaciones de una materia
+// Campos que devuelve el listado de tareas
+const ASSIGNMENT_FIELDS = `
+  id,
+  title,
+  description,
+  instructions,
+  due_date,
+  max_score,
+  is_active,
+  unit_id,
+  subject_id,
+  created_by,
+  created_at,
+  updated_at,
+  unit:subject_units(title),
+  subject:subjects(name)
+`;
+
+// Campos que el profesor puede modificar al editar una tarea
+const EDITABLE_FIELDS = [
+  'title',
+  'description',
+  'instructions',
+  'due_date',
+  'max_score',
+  'unit_id',
+  'is_active',
+] as const;
+
+type SubmissionRow = { assignment_id: string; status: string | null; score: number | null };
+
+// GET - Obtener las tareas de una materia (o solo una, filtrando con ?assignmentId=...)
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const currentUser = await requireRole(['admin', 'teacher', 'student']);
+    const guard = await requireSession(['admin', 'admin_director', 'teacher', 'student']);
+    if (!guard.ok) return guard.response;
+    const { user } = guard;
     const { id: subjectId } = await params;
 
-    // Students can only see assignments for subjects they have access to
-    if (currentUser.role === 'student') {
-      // Check if student has access to this subject
-      const { data: subject, error: subjectError } = await supabaseAdmin
-        .from('subjects')
-        .select('year, division')
-        .eq('id', subjectId)
-        .single();
-
-      if (subjectError || !subject) {
-        return NextResponse.json(
-          { error: 'Subject not found' },
-          { status: 404 }
-        );
-      }
-
-      // Check if student belongs to this subject's year and division
-      if (subject.year !== currentUser.year || subject.division !== currentUser.division) {
-        return NextResponse.json(
-          { error: 'Access denied' },
-          { status: 403 }
-        );
-      }
+    // admin_director puede ver todo en modo lectura; el resto según su relación con la materia
+    if (user.role !== 'admin_director' && !(await canViewSubject(user, subjectId))) {
+      return NextResponse.json({ error: 'No tenés acceso a esta materia' }, { status: 403 });
     }
 
-    // Teachers can only see assignments for subjects they teach
-    if (currentUser.role === 'teacher') {
-      await requireSubjectTeacher(subjectId);
-    }
+    const assignmentId = request.nextUrl.searchParams.get('assignmentId');
 
-    const { data: assignments, error } = await supabaseAdmin
+    let query = supabaseAdmin
       .from('assignments')
-      .select(`
-        id,
-        title,
-        description,
-        due_date,
-        subject_id,
-        created_by,
-        created_at,
-        updated_at,
-        subject:subjects(name)
-      `)
-      .eq('subject_id', subjectId)
-      .order('created_at', { ascending: false });
+      .select(ASSIGNMENT_FIELDS)
+      .eq('subject_id', subjectId);
+
+    if (assignmentId) query = query.eq('id', assignmentId);
+
+    // Los alumnos solo ven las tareas activas
+    if (user.role === 'student') query = query.eq('is_active', true);
+
+    const { data: assignments, error } = await query.order('created_at', { ascending: false });
 
     if (error) {
       console.error('Error fetching assignments:', error);
-      return NextResponse.json(
-        { error: 'Error al obtener las asignaciones' },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Error al obtener las tareas' }, { status: 500 });
     }
 
-    return NextResponse.json(assignments || []);
+    let result = ((assignments || []) as unknown) as Record<string, unknown>[];
+
+    // Para profesor/admin: agregar cuántas entregas tiene cada tarea y cuántas están calificadas
+    if (user.role !== 'student' && result.length > 0) {
+      const ids = result.map((a) => a.id as string);
+      const { data: submissions } = await supabaseAdmin
+        .from('assignment_submissions')
+        .select('assignment_id, status, score')
+        .in('assignment_id', ids);
+
+      const counts = new Map<string, { submissions_count: number; graded_count: number }>();
+      for (const s of ((submissions || []) as unknown) as SubmissionRow[]) {
+        const c = counts.get(s.assignment_id) || { submissions_count: 0, graded_count: 0 };
+        c.submissions_count++;
+        if (s.status === 'graded' || s.score !== null) c.graded_count++;
+        counts.set(s.assignment_id, c);
+      }
+
+      result = result.map((a) => ({
+        ...a,
+        ...(counts.get(a.id as string) || { submissions_count: 0, graded_count: 0 }),
+      }));
+    }
+
+    // Con ?assignmentId= se devuelve un arreglo con esa única tarea (la página de entregas usa data[0])
+    if (assignmentId && result.length === 0) {
+      return NextResponse.json({ error: 'Tarea no encontrada' }, { status: 404 });
+    }
+
+    return NextResponse.json(result);
   } catch (error: unknown) {
     console.error('Error in assignments GET:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Error interno del servidor';
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
   }
 }
 
-// POST - Crear nueva asignación (solo profesores y admin) con soporte para archivos
+// POST - Crear una tarea (profesor de la materia o admin)
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const currentUser = await requireRole(['admin', 'teacher']);
+    const guard = await requireSession(['admin', 'teacher']);
+    if (!guard.ok) return guard.response;
+    const { user } = guard;
     const { id: subjectId } = await params;
 
-    // Teachers can only create assignments for subjects they teach
-    if (currentUser.role === 'teacher') {
-      await requireSubjectTeacher(subjectId);
+    if (!(await canManageSubject(user, subjectId))) {
+      return NextResponse.json({ error: 'No sos el profesor de esta materia' }, { status: 403 });
     }
 
-    // Verificar si es FormData (con archivo) o JSON
-    const contentType = request.headers.get('content-type');
-    let data: any = {};
-    let file: File | null = null;
-
-    if (contentType?.includes('multipart/form-data')) {
-      // Manejar FormData con archivos
-      const formData = await request.formData();
-      
-      // Extraer campos del formulario
-      data = {
-        title: formData.get('title') as string,
-        description: formData.get('description') as string,
-        due_date: formData.get('due_date') as string,
-        max_score: parseInt(formData.get('max_score') as string) || 100,
-        instructions: formData.get('instructions') as string || null,
-        unit_id: formData.get('unit_id') as string || null,
-        is_active: formData.get('is_active') === 'true'
-      };
-
-      // Obtener archivo si existe
-      file = formData.get('assignment_file') as File;
-    } else {
-      // Manejar JSON simple
-      data = await request.json();
-    }
-
-    const { title, description, due_date, max_score = 100, instructions, unit_id, is_active = true } = data;
+    const body = await request.json();
+    const {
+      title,
+      description,
+      due_date,
+      max_score = 100,
+      instructions,
+      unit_id,
+      is_active = true,
+    } = body;
 
     if (!title || !description || !due_date) {
       return NextResponse.json(
@@ -126,307 +141,188 @@ export async function POST(
       );
     }
 
-    // Validar que la fecha de entrega sea futura
     const dueDate = new Date(due_date);
-    const now = new Date();
-    if (isNaN(dueDate.getTime()) || dueDate < now) {
+    if (isNaN(dueDate.getTime()) || dueDate < new Date()) {
       return NextResponse.json(
         { error: 'La fecha de entrega debe ser válida y futura' },
         { status: 400 }
       );
     }
 
-    // Verificar que la unidad existe si se especifica
-    if (unit_id && unit_id !== 'null') {
-      const { data: unit, error: unitError } = await supabaseAdmin
+    const score = Number(max_score);
+    if (!Number.isFinite(score) || score <= 0) {
+      return NextResponse.json({ error: 'La puntuación máxima debe ser mayor a 0' }, { status: 400 });
+    }
+
+    const unitId = unit_id && unit_id !== 'null' ? unit_id : null;
+
+    // Si se indica una unidad, tiene que pertenecer a esta materia
+    if (unitId) {
+      const { data: unit } = await supabaseAdmin
         .from('subject_units')
         .select('id')
-        .eq('id', unit_id)
+        .eq('id', unitId)
         .eq('subject_id', subjectId)
-        .single();
+        .maybeSingle();
 
-      if (unitError || !unit) {
-        return NextResponse.json(
-          { error: 'Unidad no encontrada' },
-          { status: 400 }
-        );
+      if (!unit) {
+        return NextResponse.json({ error: 'Unidad no encontrada' }, { status: 400 });
       }
     }
 
-    console.log('Datos de la tarea a guardar:', {
-      title,
-      description,
-      due_date,
-      max_score,
-      instructions,
-      unit_id,
-      is_active,
-    });
-
-    // Subir archivo a Supabase Storage si existe
-    if (file && file.size > 0) {
-      try {
-        const fileExtension = file.name.split('.').pop();
-        const uniqueFileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExtension}`;
-        const filePath = `assignments/${subjectId}/${uniqueFileName}`;
-
-        // Convertir File a ArrayBuffer
-        const arrayBuffer = await file.arrayBuffer();
-        const buffer = new Uint8Array(arrayBuffer);
-
-        // Subir a Supabase Storage
-        const { data: uploadData, error: uploadError } = await supabaseAdmin.storage
-          .from('assignment-files')
-          .upload(filePath, buffer, {
-            contentType: file.type,
-            upsert: false
-          });
-
-        if (uploadError) {
-          console.error('Error uploading file:', uploadError);
-          return NextResponse.json(
-            { error: 'Error al subir el archivo' },
-            { status: 500 }
-          );
-        }
-
-        // Obtener URL pública del archivo
-        const { data: urlData } = supabaseAdmin.storage
-          .from('assignment-files')
-          .getPublicUrl(uploadData.path);
-
-        // fileUrl = urlData.publicUrl;
-        // fileName = file.name;
-        
-        console.log('File uploaded successfully:', urlData.publicUrl);
-
-      } catch (uploadError) {
-        console.error('Error processing file:', uploadError);
-        return NextResponse.json(
-          { error: 'Error al procesar el archivo' },
-          { status: 500 }
-        );
-      }
-    }
-
-    // Crear la asignación (temporalmente sin soporte de archivos hasta agregar columnas)
     const { data: assignment, error } = await supabaseAdmin
       .from('assignments')
-      .insert([{
-        subject_id: subjectId,
-        title,
-        description,
-        due_date: dueDate.toISOString(),
-        max_score,
-        instructions,
-        unit_id: unit_id && unit_id !== 'null' ? unit_id : null,
-        is_active,
-        // Comentado temporalmente hasta agregar columnas
-        // file_url: fileUrl,
-        // file_name: fileName,
-        created_by: currentUser.id
-      }])
-      .select(`
-        id,
-        title,
-        description,
-        due_date,
-        max_score,
-        instructions,
-        is_active,
-        unit_id,
-        created_at,
-        updated_at
-      `)
+      .insert([
+        {
+          subject_id: subjectId,
+          title,
+          description,
+          due_date: dueDate.toISOString(),
+          max_score: score,
+          instructions: instructions || null,
+          unit_id: unitId,
+          is_active: !!is_active,
+          created_by: user.id,
+        },
+      ])
+      .select(ASSIGNMENT_FIELDS)
       .single();
 
     if (error) {
       console.error('Error creating assignment:', error);
-      return NextResponse.json(
-        { error: 'Error al crear la asignación' },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Error al crear la tarea' }, { status: 500 });
     }
 
     return NextResponse.json(assignment, { status: 201 });
-
   } catch (error) {
     console.error('Error in POST /api/subjects/[id]/assignments:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Error interno del servidor';
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
   }
 }
 
-// PUT - Actualizar asignación existente (solo profesores y admin)
+// PUT - Editar una tarea (profesor de la materia o admin)
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const currentUser = await requireRole(['admin', 'teacher']);
+    const guard = await requireSession(['admin', 'teacher']);
+    if (!guard.ok) return guard.response;
+    const { user } = guard;
     const { id: subjectId } = await params;
 
-    // Teachers can only update assignments for subjects they teach
-    if (currentUser.role === 'teacher') {
-      await requireSubjectTeacher(subjectId);
+    if (!(await canManageSubject(user, subjectId))) {
+      return NextResponse.json({ error: 'No sos el profesor de esta materia' }, { status: 403 });
     }
 
     const body = await request.json();
-    const { id: assignmentId, ...updateData } = body;
+    const assignmentId = body.id;
 
     if (!assignmentId) {
-      return NextResponse.json(
-        { error: 'ID de asignación es requerido' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'ID de tarea es requerido' }, { status: 400 });
     }
 
-    // Verificar que la asignación existe y pertenece a la materia
-    const { data: existingAssignment, error: assignmentError } = await supabaseAdmin
+    const { data: existing } = await supabaseAdmin
       .from('assignments')
-      .select('id, subject_id')
+      .select('id')
       .eq('id', assignmentId)
       .eq('subject_id', subjectId)
-      .single();
+      .maybeSingle();
 
-    if (assignmentError || !existingAssignment) {
-      return NextResponse.json(
-        { error: 'Asignación no encontrada' },
-        { status: 404 }
-      );
+    if (!existing) {
+      return NextResponse.json({ error: 'Tarea no encontrada' }, { status: 404 });
     }
 
-    // Actualizar la asignación
+    // Solo se copian los campos permitidos (no se puede mover la tarea a otra materia, etc.)
+    const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    for (const field of EDITABLE_FIELDS) {
+      if (field in body) updateData[field] = body[field];
+    }
+
+    if ('due_date' in updateData) {
+      const dueDate = new Date(updateData.due_date as string);
+      if (isNaN(dueDate.getTime())) {
+        return NextResponse.json({ error: 'Fecha de entrega inválida' }, { status: 400 });
+      }
+      updateData.due_date = dueDate.toISOString();
+    }
+
+    if ('unit_id' in updateData && (!updateData.unit_id || updateData.unit_id === 'null')) {
+      updateData.unit_id = null;
+    }
+
     const { data, error } = await supabaseAdmin
       .from('assignments')
-      .update({
-        ...updateData,
-        updated_at: new Date().toISOString()
-      })
+      .update(updateData)
       .eq('id', assignmentId)
-      .select(`
-        id,
-        title,
-        description,
-        due_date,
-        max_score,
-        instructions,
-        is_active,
-        unit_id,
-        created_at,
-        updated_at
-      `)
+      .select(ASSIGNMENT_FIELDS)
       .single();
 
     if (error) {
       console.error('Error updating assignment:', error);
-      return NextResponse.json(
-        { error: 'Error al actualizar la asignación' },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Error al actualizar la tarea' }, { status: 500 });
     }
 
     return NextResponse.json(data);
-
   } catch (error) {
     console.error('Error in PUT /api/subjects/[id]/assignments:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Error interno del servidor';
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
   }
 }
 
-// DELETE - Eliminar asignación (solo profesores y admin)
+// DELETE - Eliminar una tarea y sus entregas (profesor de la materia o admin)
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const currentUser = await requireRole(['admin', 'teacher']);
+    const guard = await requireSession(['admin', 'teacher']);
+    if (!guard.ok) return guard.response;
+    const { user } = guard;
     const { id: subjectId } = await params;
 
-    // Teachers can only delete assignments for subjects they teach
-    if (currentUser.role === 'teacher') {
-      await requireSubjectTeacher(subjectId);
+    if (!(await canManageSubject(user, subjectId))) {
+      return NextResponse.json({ error: 'No sos el profesor de esta materia' }, { status: 403 });
     }
 
-    const body = await request.json();
-    const { id: assignmentId } = body;
+    const { id: assignmentId } = await request.json();
 
     if (!assignmentId) {
-      return NextResponse.json(
-        { error: 'ID de asignación es requerido' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'ID de tarea es requerido' }, { status: 400 });
     }
 
-    // Verificar que la asignación existe y pertenece a la materia
-    const { data: existingAssignment, error: assignmentError } = await supabaseAdmin
+    const { data: existing } = await supabaseAdmin
       .from('assignments')
-      .select('id, subject_id, file_url')
+      .select('id')
       .eq('id', assignmentId)
       .eq('subject_id', subjectId)
-      .single();
+      .maybeSingle();
 
-    if (assignmentError || !existingAssignment) {
-      return NextResponse.json(
-        { error: 'Asignación no encontrada' },
-        { status: 404 }
-      );
+    if (!existing) {
+      return NextResponse.json({ error: 'Tarea no encontrada' }, { status: 404 });
     }
 
-    // Eliminar primero las entregas asociadas
-    await supabaseAdmin
+    // Primero las entregas (dependen de la tarea por clave foránea)
+    const { error: subsError } = await supabaseAdmin
       .from('assignment_submissions')
       .delete()
       .eq('assignment_id', assignmentId);
 
-    // Eliminar archivo de Supabase Storage si existe
-    /* Comentado temporalmente hasta agregar soporte de archivos a la BD
-    if (existingAssignment.file_url) {
-      try {
-        // Extraer la ruta del archivo de la URL
-        const url = new URL(existingAssignment.file_url);
-        const pathParts = url.pathname.split('/');
-        const filePath = pathParts.slice(-2).join('/'); // assignments/subjectId/filename
-        
-        await supabaseAdmin.storage
-          .from('assignment-files')
-          .remove([filePath]);
-      } catch (fileError) {
-        console.error('Error deleting file:', fileError);
-        // Continuar con la eliminación de la asignación aunque falle el archivo
-      }
+    if (subsError) {
+      console.error('Error deleting submissions:', subsError);
+      return NextResponse.json({ error: 'Error al eliminar las entregas de la tarea' }, { status: 500 });
     }
-    */
 
-    // Eliminar la asignación
-    const { error } = await supabaseAdmin
-      .from('assignments')
-      .delete()
-      .eq('id', assignmentId);
+    const { error } = await supabaseAdmin.from('assignments').delete().eq('id', assignmentId);
 
     if (error) {
       console.error('Error deleting assignment:', error);
-      return NextResponse.json(
-        { error: 'Error al eliminar la asignación' },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Error al eliminar la tarea' }, { status: 500 });
     }
 
-    return NextResponse.json({ message: 'Asignación eliminada exitosamente' });
-
+    return NextResponse.json({ message: 'Tarea eliminada exitosamente' });
   } catch (error) {
     console.error('Error in DELETE /api/subjects/[id]/assignments:', error);
-    const errorMessage = error instanceof Error ? error.message : 'Error interno del servidor';
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
   }
 }

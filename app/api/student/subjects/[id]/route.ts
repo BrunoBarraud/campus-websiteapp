@@ -30,7 +30,7 @@ export async function GET(
     const { data: subject, error } = await supabaseAdmin
       .from("subjects")
       .select(
-        "id, name, code, description, year, division, image_url, is_active, created_at, updated_at"
+        "*, teacher:users!teacher_id(name)"
       )
       .eq("id", subjectId)
       .eq("is_active", true)

@@ -201,10 +201,15 @@ export async function POST(request: Request) {
       );
     }
 
+    // Multi-sede: el usuario nuevo queda en la misma sede que el admin que lo crea.
+    // Sin school_id el login con Google lo rechaza ("pertenece a otra sede").
+    const schoolId = (adminCheck.user as { school_id?: string } | undefined)?.school_id;
+
     // Crear el usuario
     const { data, error } = await supabaseAdmin
       .from("users")
       .insert({
+        ...(schoolId ? { school_id: schoolId } : {}),
         name,
         email,
         role,

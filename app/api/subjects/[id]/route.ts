@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/app/lib/supabaseClient';
 import { requireSubjectTeacher, requireRole, requireRole as requireAuth } from '@/app/lib/permissions';
+import { normalizeCover } from '@/app/lib/subjects/cover';
 
 export async function GET(
   request: Request,
@@ -212,5 +213,58 @@ export async function DELETE(
       { error: errorMessage },
       { status: 500 }
     );
+  }
+}
+
+// PATCH - Actualizar solo la portada (foto + encuadre/color). Profesor de la materia o admin.
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+
+  try {
+    await requireSubjectTeacher(id);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'No autorizado';
+    return NextResponse.json({ error: message }, { status: message === 'No autenticado' ? 401 : 403 });
+  }
+
+  try {
+    const body = await request.json();
+    const rawUrl = typeof body?.image_url === 'string' ? body.image_url.trim() : '';
+
+    // Solo fotos subidas al campus o links http(s)
+    if (rawUrl && !rawUrl.startsWith('/api/upload?') && !/^https?:\/\//i.test(rawUrl)) {
+      return NextResponse.json({ error: 'El link de la imagen no es válido' }, { status: 400 });
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from('subjects')
+      .update({
+        image_url: rawUrl || null,
+        cover_settings: normalizeCover(body?.cover_settings),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select('id, image_url, cover_settings')
+      .single();
+
+    if (error) {
+      // La columna se agrega con docs/migrations/2026-12-subject-cover-settings.sql
+      if (error.message?.includes('cover_settings')) {
+        return NextResponse.json(
+          { error: 'Falta la columna cover_settings en la base. Corré docs/migrations/2026-12-subject-cover-settings.sql en Supabase.' },
+          { status: 500 }
+        );
+      }
+      console.error('Error updating subject cover:', error);
+      return NextResponse.json({ error: 'No se pudo guardar la portada' }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, data });
+  } catch (error) {
+    console.error('Error in PATCH /api/subjects/[id]:', error);
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
   }
 }

@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/app/lib/supabaseClient';
 import { requireRole } from '@/app/lib/auth';
+import { syncSubjectEnrollments } from '@/app/lib/subjects/enrollments';
 
 // GET - Obtener todas las materias (con filtros opcionales)
 export async function GET(request: Request) {
@@ -17,17 +18,7 @@ export async function GET(request: Request) {
     let query = supabaseAdmin
       .from('subjects')
       .select(`
-        id,
-        name,
-        code,
-        description,
-        year,
-        division,
-        teacher_id,
-        image_url,
-        is_active,
-        created_at,
-        updated_at,
+        *,
         teacher:users!teacher_id (
           id,
           name,
@@ -35,6 +26,8 @@ export async function GET(request: Request) {
         )
       `)
       .eq('school_id', currentUser.school_id)
+      // Las materias "eliminadas" quedan con is_active = false (borrado lógico)
+      .eq('is_active', true)
       .order('year')
       .order('division')
       .order('name');
@@ -170,6 +163,19 @@ export async function POST(request: Request) {
         { error: 'Error al crear la materia' },
         { status: 500 }
       );
+    }
+
+    // Inscribir automáticamente a los alumnos de ese curso.
+    // Sin esto, los alumnos que ya tenían el año cargado no verían la materia nueva.
+    try {
+      await syncSubjectEnrollments({
+        subjectId: data.id,
+        year: Number(year),
+        division: division || null,
+        schoolId: currentUser.school_id,
+      });
+    } catch (enrollError) {
+      console.error('Error inscribiendo alumnos en la materia nueva:', enrollError);
     }
 
     return NextResponse.json(data, { status: 201 });

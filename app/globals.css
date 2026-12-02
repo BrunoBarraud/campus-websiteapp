@@ -54,7 +54,10 @@ body {
 html,
 body {
   min-height: 100%;
-  overflow-x: hidden;
+  /* "clip" en vez de "hidden": evita el scroll horizontal SIN convertir al body en
+     contenedor de scroll. Con "hidden", position: sticky deja de funcionar
+     (la barra superior y la sidebar no quedaban fijas al scrollear). */
+  overflow-x: clip;
 }
 
 #app-content {
@@ -103,7 +106,8 @@ input:focus, select:focus, textarea:focus {
 }
 
 .dashboard-shell {
-  min-height: 100dvh;
+  /* Alto de la pantalla menos la barra superior (h-16 = 4rem) */
+  min-height: calc(100dvh - 4rem);
   --dashboard-page-max: 1480px;
   --dashboard-gap: clamp(0.9rem, 1.1vw, 1.35rem);
   --dashboard-padding: clamp(0.9rem, 1.2vw, 1.6rem);
@@ -117,8 +121,10 @@ input:focus, select:focus, textarea:focus {
   flex: 1 1 auto;
 }
 
+/* La sidebar queda fija debajo de la barra superior (h-16 = 4rem) */
 .dashboard-sidebar {
-  height: 100dvh;
+  top: 4rem;
+  height: calc(100dvh - 4rem);
   align-self: flex-start;
 }
 

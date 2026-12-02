@@ -3,10 +3,17 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/app/lib/supabaseClient";
 import { cookies } from "next/headers";
 import { checkAdminAccess } from "@/app/lib/auth/adminCheck";
+import { auth } from "@/auth";
 
 export async function GET(request: Request) {
   try {
     console.log("📡 API subjects called");
+
+    // Requiere sesión: la lista incluye nombres y emails de los profesores
+    const session = await auth();
+    if (!session?.user) {
+      return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+    }
 
     // Obtener todas las cookies para debug
     const cookieStore = await cookies();

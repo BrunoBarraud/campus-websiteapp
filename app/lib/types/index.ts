@@ -45,6 +45,7 @@ export interface Subject {
   teacher?: User; // Relación con profesor
   units?: SubjectUnit[]; // Unidades de la materia
   image_url?: string; // URL de imagen de la materia
+  cover_settings?: unknown; // Encuadre/zoom/color de la portada (jsonb)
   is_active: boolean;
   school_id: string;
   created_at: string;

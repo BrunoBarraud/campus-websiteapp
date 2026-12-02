@@ -33,6 +33,14 @@ export async function PUT(
 
     console.log('📝 Datos para actualizar:', { name, email, role, year, division, is_active, recalcEnrollments });
 
+    // Un admin no puede quitarse su propio rol ni desactivarse (se quedaría sin acceso)
+    if (adminCheck.user?.id === id && (role !== 'admin' || is_active === false)) {
+      return NextResponse.json(
+        { error: 'No podés cambiar tu propio rol ni desactivar tu propia cuenta' },
+        { status: 400 }
+      );
+    }
+
     // Validaciones básicas
     if (!name || !email || !role) {
       return NextResponse.json(
@@ -186,6 +194,13 @@ export async function DELETE(
     }
 
     console.log('✅ Admin access verified for deleting user by:', adminCheck.user?.email);
+
+    if (adminCheck.user?.id === id) {
+      return NextResponse.json(
+        { error: 'No podés eliminar tu propia cuenta' },
+        { status: 400 }
+      );
+    }
     
     // Marcar como inactivo en lugar de eliminar
     const { data, error } = await supabaseAdmin
