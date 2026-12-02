@@ -5,6 +5,7 @@ import {
   canManageSubject,
   canViewSubject,
 } from '@/app/lib/auth/routeGuards';
+import { notifySubjectStudents, formatDue } from '@/app/lib/notifications/notify';
 
 // Campos que devuelve el listado de tareas
 const ASSIGNMENT_FIELDS = `
@@ -191,6 +192,20 @@ export async function POST(
     if (error) {
       console.error('Error creating assignment:', error);
       return NextResponse.json({ error: 'Error al crear la tarea' }, { status: 500 });
+    }
+
+    // Avisar a los alumnos (solo si la tarea está publicada)
+    if (is_active) {
+      await notifySubjectStudents({
+        subjectId,
+        senderId: user.id,
+        kind: 'task_created',
+        actionUrl: `/campus/student/subjects/${subjectId}/assignments`,
+        build: (subjectName) => ({
+          title: `Nueva tarea en ${subjectName}`,
+          message: `"${title}" · vence el ${formatDue(dueDate.toISOString())}`,
+        }),
+      });
     }
 
     return NextResponse.json(assignment, { status: 201 });

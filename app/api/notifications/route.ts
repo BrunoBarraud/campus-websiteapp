@@ -154,10 +154,7 @@ export async function PATCH(req: NextRequest) {
 
     const { error } = await supabaseAdmin
       .from('notifications')
-      .update({ 
-        is_read: true,
-        read_at: new Date().toISOString()
-      })
+      .update({ is_read: true })
       .eq('user_id', session.user.id)
       .eq('is_read', false);
 

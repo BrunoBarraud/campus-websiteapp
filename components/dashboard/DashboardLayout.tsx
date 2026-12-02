@@ -20,11 +20,14 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { badgeCount, useNotificationSummary } from "@/components/notifications/useNotificationSummary";
 
 type NavItem = {
   name: string;
   /** Texto corto para la barra inferior en celular */
   shortName?: string;
+  /** Numerito rojo (avisos sin leer + pendientes) */
+  badge?: number;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
 };
@@ -58,6 +61,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const notificationCount = badgeCount(useNotificationSummary(!!session?.user));
 
   useEffect(() => {
     const open = () => setIsSidebarOpen(true);
@@ -93,7 +97,7 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
 
   const accountNavigation: NavItem[] = [
     { name: "Perfil", href: "/campus/profile", icon: UserIcon },
-    { name: "Notificaciones", shortName: "Avisos", href: "/campus/notifications", icon: Bell },
+    { name: "Notificaciones", shortName: "Avisos", href: "/campus/notifications", icon: Bell, badge: notificationCount },
   ];
 
   // Un ítem queda activo también en sus subpáginas (ej: una materia dentro de "Mis materias").
@@ -166,6 +170,11 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
                 <Icon className="h-[17px] w-[17px]" />
               </span>
               <span className="truncate">{item.name}</span>
+              {!!item.badge && (
+                <span className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold leading-none text-white">
+                  {item.badge > 99 ? "99+" : item.badge}
+                </span>
+              )}
             </Link>
           );
         })}
@@ -271,7 +280,14 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
                   active ? "bg-yellow-50 text-yellow-700" : "text-slate-500 hover:text-slate-700"
                 )}
               >
-                <Icon className="mb-0.5 h-5 w-5" />
+                <span className="relative">
+                  <Icon className="mb-0.5 h-5 w-5" />
+                  {!!item.badge && (
+                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white">
+                      {item.badge > 9 ? "9+" : item.badge}
+                    </span>
+                  )}
+                </span>
                 <span className="max-w-full truncate">{item.shortName || item.name}</span>
               </Link>
             );

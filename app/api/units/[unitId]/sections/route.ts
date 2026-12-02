@@ -7,6 +7,7 @@ import {
 } from "@/app/lib/auth/routeGuards";
 import { v4 as uuidv4 } from "uuid";
 import { getUnitSections } from "@/app/lib/subjects/unitSections";
+import { notifySubjectStudents, formatDue, displayName } from "@/app/lib/notifications/notify";
 
 // Devuelve el subject_id de la unidad (o null si no existe)
 async function getUnitSubjectId(unitId: string): Promise<string | null> {
@@ -74,7 +75,7 @@ export async function POST(
 
     const { data: unitData, error: unitError } = await supabaseAdmin
       .from("subject_units")
-      .select("subject_id")
+      .select("subject_id, title, is_visible")
       .eq("id", unitId)
       .single();
 
@@ -217,6 +218,33 @@ export async function POST(
         { error: "Contenido creado pero no se pudo recuperar la información." },
         { status: 500 }
       );
+    }
+
+    // Avisar a los alumnos, salvo que la unidad esté oculta o la tarea sin publicar
+    const isAssignment = content_type === "assignment";
+    const published = !isAssignment || formData.get("is_active") === "true";
+    if (unitData.is_visible !== false && published) {
+      const subjectId = unitData.subject_id as string;
+      const unitTitle = (unitData as any).title || "una unidad";
+      const dueRaw = formData.get("due_date") as string | null;
+      await notifySubjectStudents({
+        subjectId,
+        senderId: user.id,
+        kind: isAssignment ? "task_created" : "section_created",
+        actionUrl: isAssignment
+          ? `/campus/student/subjects/${subjectId}/assignments`
+          : `/campus/student/subjects/${subjectId}`,
+        build: (subjectName) =>
+          isAssignment
+            ? {
+                title: `Nueva tarea en ${subjectName}`,
+                message: `"${title}" en ${unitTitle}${dueRaw ? ` · vence el ${formatDue(dueRaw)}` : ""}`,
+              }
+            : {
+                title: `Nuevo material en ${subjectName}`,
+                message: `${displayName(user.name)} subió "${title}" en ${unitTitle}`,
+              },
+      });
     }
 
     return NextResponse.json(newContent, { status: 201 });
