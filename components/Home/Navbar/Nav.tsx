@@ -1,7 +1,12 @@
+"use client";
+
 import Link from "next/link";
 import Image from "next/image";
 import { useState, useEffect } from "react";
 import { useSchool } from "@/app/lib/contexts/ThemeProvider";
+import { useSession } from "next-auth/react";
+import { usePathname } from "next/navigation";
+import NotificationBell from "@/components/notifications/NotificationBell";
 
 const LoadingNav = () => (
   <nav className="sticky top-0 left-0 w-full h-16 bg-white/80 backdrop-blur-sm border-b border-gray-200 z-[60]">
@@ -20,6 +25,10 @@ const Nav = () => {
   const [mounted, setMounted] = useState(false);
   const { school } = useSchool();
   const [logoSrc, setLogoSrc] = useState<string | null>(null);
+  const { status } = useSession();
+  const pathname = usePathname();
+  // La campanita solo dentro del campus y con sesión iniciada
+  const showBell = status === "authenticated" && !pathname?.startsWith("/campus/auth");
 
   // Mount effect - SIEMPRE se ejecuta
   useEffect(() => {
@@ -78,7 +87,8 @@ const Nav = () => {
             </span>
           </div>
         </div>
-        
+
+        {showBell && <NotificationBell onDark={(school.navBg ?? "#ffffff").toLowerCase() !== "#ffffff"} />}
       </div>
     </nav>
   );

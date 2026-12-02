@@ -1,237 +1,199 @@
-'use client'
+"use client";
 
-import React, { useEffect, useState } from 'react';
-import { useSession } from 'next-auth/react';
-import { supabase } from '@/app/lib/supabaseClient';
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Bell, CheckCheck, ChevronRight, Trash2 } from "lucide-react";
+import {
+  markAllNotificationsRead,
+  markNotificationRead,
+  refreshNotifications,
+  useNotificationSummary,
+  type NotificationItem,
+} from "./useNotificationSummary";
+import { NotificationIcon, dueLabel, pendingHeading, timeAgo } from "./notificationUi";
 
-interface Notification {
-  id: string;
-  type: string;
-  title: string;
-  message: string;
-  time: string;
-  is_read: boolean;
-  icon?: string;
-  iconColor?: string;
-}
-
-const iconMap: Record<string, { icon: string; color: string }> = {
-  mention: { icon: 'fas fa-at', color: 'text-purple-500' },
-  like: { icon: 'fas fa-heart', color: 'text-red-500' },
-  system: { icon: 'fas fa-cog', color: 'text-blue-500' },
-  message: { icon: 'fas fa-envelope', color: 'text-green-500' },
-  reminder: { icon: 'fas fa-bell', color: 'text-yellow-500' },
-  event_created: { icon: 'fas fa-calendar-plus', color: 'text-blue-500' },
-  important_event: { icon: 'fas fa-exclamation-circle', color: 'text-red-500' },
-  task_delivered: { icon: 'fas fa-file-upload', color: 'text-green-500' },
-  unit_created: { icon: 'fas fa-layer-group', color: 'text-indigo-500' },
-  section_created: { icon: 'fas fa-list', color: 'text-blue-500' },
-  task_created: { icon: 'fas fa-tasks', color: 'text-yellow-500' },
-};
-
-const FILTERS = [
-  { key: 'all', label: 'Todas' },
-  { key: 'unread', label: 'No leídas' },
-  { key: 'mentions', label: 'Menciones' },
-  { key: 'system', label: 'Sistema' },
-];
+type Filter = "all" | "unread";
 
 export default function NotificationsPage() {
-  const { data: session } = useSession();
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [filter, setFilter] = useState('all');
+  const router = useRouter();
+  const summary = useNotificationSummary();
+  const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [showSettings, setShowSettings] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
 
-  useEffect(() => {
-    if (session?.user) {
-      fetchNotifications();
-      fetchUnreadCount();
-
-      const userId = (session.user as any).id as string | undefined;
-      const channel = userId
-        ? supabase
-            .channel(`notifications:list:${userId}`)
-            .on(
-              'postgres_changes',
-              {
-                event: '*',
-                schema: 'public',
-                table: 'notifications',
-                filter: `user_id=eq.${userId}`,
-              },
-              () => {
-                fetchNotifications();
-                fetchUnreadCount();
-              }
-            )
-            .subscribe()
-        : null;
-
-      return () => {
-        if (channel) supabase.removeChannel(channel);
-      };
-    }
-  }, [session]);
-
-  const fetchNotifications = async () => {
-    setLoading(true);
+  const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/notifications?page=1&limit=30');
-      const data = await res.json();
-      setNotifications(data.notifications || []);
+      const res = await fetch("/api/notifications?page=1&limit=50", { cache: "no-store" });
+      const json = await res.json();
+      setItems(Array.isArray(json?.notifications) ? json.notifications : []);
     } catch {
-      setNotifications([]);
+      setItems([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchUnreadCount = async () => {
-    try {
-      const res = await fetch('/api/notifications/count');
-      const data = await res.json();
-      setUnreadCount(data.count || 0);
-    } catch {
-      setUnreadCount(0);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Si la campanita trajo avisos nuevos, actualizar la lista
+  const newest = summary?.recent?.[0]?.id;
+  useEffect(() => {
+    if (newest && !items.some((n) => n.id === newest)) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newest]);
+
+  const unread = items.filter((n) => !n.is_read).length;
+  const visible = filter === "unread" ? items.filter((n) => !n.is_read) : items;
+  const pending = summary?.pending;
+
+  const open = (n: NotificationItem) => {
+    if (!n.is_read) {
+      setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
+      markNotificationRead(n.id).then(() => refreshNotifications());
     }
+    if (n.action_url) router.push(n.action_url);
   };
 
-  const markAllRead = async () => {
-    await Promise.all(
-      notifications.filter(n => !n.is_read).map(n => markAsRead(n.id))
-    );
-    fetchNotifications();
-    fetchUnreadCount();
+  const markAll = async () => {
+    setItems((prev) => prev.map((x) => ({ ...x, is_read: true })));
+    await markAllNotificationsRead();
   };
 
-  const markAsRead = async (id: string) => {
-    await fetch(`/api/notifications/${id}/read`, { method: 'POST' });
-  };
-
-  const deleteNotification = async (id: string) => {
-    await fetch(`/api/notifications/${id}`, { method: 'DELETE' });
-    fetchNotifications();
-    fetchUnreadCount();
+  const remove = async (id: string) => {
+    setItems((prev) => prev.filter((x) => x.id !== id));
+    await fetch(`/api/notifications/${id}`, { method: "DELETE" }).catch(() => {});
+    refreshNotifications();
   };
 
   const clearAll = async () => {
-    if (window.confirm('¿Estás seguro de que quieres eliminar todas las notificaciones?')) {
-      await fetch('/api/notifications', { method: 'DELETE' });
-      fetchNotifications();
-      fetchUnreadCount();
-    }
+    if (!confirm("¿Borrar todas las notificaciones?")) return;
+    setItems([]);
+    await fetch("/api/notifications", { method: "DELETE" }).catch(() => {});
+    refreshNotifications();
   };
-
-  const loadMore = async () => {
-    // Implementar paginación real si lo necesitas
-    fetchNotifications();
-  };
-
-  const filteredNotifications = notifications.filter(n => {
-    if (filter === 'all') return true;
-    if (filter === 'unread') return !n.is_read;
-    if (filter === 'mentions') return n.type === 'mention';
-    if (filter === 'system') return n.type === 'system';
-    return true;
-  });
 
   return (
-    <div className="max-w-4xl mx-auto p-4 md:p-6">
-      {/* Header */}
-      <header className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-6 sm:mb-8">
+    <div className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+      <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-gray-800">Notificaciones</h1>
-          <p className="text-sm sm:text-base text-gray-500">Mantente al tanto de tu actividad</p>
+          <h1 className="text-2xl font-bold text-slate-800">Notificaciones</h1>
+          <p className="text-sm text-slate-500">
+            {unread > 0 ? `${unread} sin leer` : "Estás al día"}
+          </p>
         </div>
-        <div className="flex items-center gap-3 sm:space-x-4">
-          <button onClick={markAllRead} className="text-blue-500 hover:text-blue-700 transition-colors text-sm sm:text-base">
-            <i className="fas fa-check-double mr-1"></i> <span className="hidden sm:inline">Marcar todas como leídas</span><span className="sm:hidden">Marcar leídas</span>
-          </button>
-          <div className="relative">
-            <button onClick={e => { e.stopPropagation(); setShowSettings(s => !s); }} className="text-gray-500 hover:text-gray-700 transition-colors">
-              <i className="fas fa-cog text-xl"></i>
+        <div className="flex gap-2">
+          {unread > 0 && (
+            <button
+              type="button"
+              onClick={markAll}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              <CheckCheck className="h-4 w-4" /> Marcar todo como leído
             </button>
-            {showSettings && (
-              <div className="absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg py-1 z-10">
-                <a href="#" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Configuración</a>
-                <a href="#" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">Preferencias</a>
-              </div>
-            )}
-          </div>
+          )}
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="rounded-xl px-3 py-2 text-sm font-semibold text-slate-500 transition hover:bg-rose-50 hover:text-rose-600"
+            >
+              Borrar todas
+            </button>
+          )}
         </div>
       </header>
-      {/* Filtros */}
-      <div className="flex flex-wrap gap-2 mb-6">
-        {FILTERS.map(f => (
-          <button
-            key={f.key}
-            className={`filter-btn px-4 py-2 rounded-full font-medium ${filter === f.key ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
-            onClick={() => setFilter(f.key)}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-      {/* Contador */}
-      <div className="flex justify-between items-center mb-4">
-        <p className="text-xs sm:text-sm text-gray-500"><span id="unread-count">{unreadCount}</span> sin leer</p>
-        <button onClick={clearAll} className="text-xs sm:text-sm text-red-500 hover:text-red-700">Limpiar todas</button>
-      </div>
-      {/* Lista de notificaciones */}
-      <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-        <div className="notification-scroll max-h-[70vh] overflow-y-auto">
-          {loading ? (
-            <div className="p-8 text-center">
-              <i className="fas fa-spinner fa-spin text-4xl text-gray-300 mb-4"></i>
-              <p className="text-gray-500">Cargando notificaciones...</p>
-            </div>
-          ) : filteredNotifications.length === 0 ? (
-            <div className="p-8 text-center">
-              <i className="fas fa-bell-slash text-4xl text-gray-300 mb-4"></i>
-              <p className="text-gray-500">No hay notificaciones para mostrar</p>
-            </div>
-          ) : filteredNotifications.map(notification => (
-            <div key={notification.id} className={`notification-item border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors ${!notification.is_read ? 'unread bg-blue-50' : ''}`}>
-              <div className="flex items-start p-4 md:p-6">
-                <div className="flex-shrink-0 mt-1">
-                  <div className={`h-10 w-10 rounded-full ${iconMap[notification.type]?.color || 'text-gray-400'} bg-opacity-20 flex items-center justify-center`}>
-                    <i className={iconMap[notification.type]?.icon || 'fas fa-bell'}></i>
-                  </div>
-                </div>
-                <div className="ml-4 flex-1">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-medium text-gray-800">{notification.title}</h3>
-                    <span className="text-xs text-gray-500">{notification.time}</span>
-                  </div>
-                  <p className="mt-1 text-sm text-gray-600">{notification.message}</p>
-                  <div className="mt-3 flex space-x-3">
-                    <button
-                      className="action-btn text-xs font-medium text-blue-500 hover:text-blue-700"
-                      onClick={() => { markAsRead(notification.id); fetchNotifications(); fetchUnreadCount(); }}
-                    >
-                      {notification.is_read ? <><i className="fas fa-check mr-1"></i> Leída</> : <><i className="far fa-check-circle mr-1"></i> Marcar como leída</>}
-                    </button>
-                    <button
-                      className="action-btn text-xs font-medium text-gray-500 hover:text-gray-700"
-                      onClick={() => deleteNotification(notification.id)}
-                    >
-                      <i className="fas fa-trash-alt mr-1"></i> Eliminar
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+
+      {/* Pendientes según el rol */}
+      {pending && pending.count > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+          <h2 className="mb-2 text-sm font-bold text-amber-900">{pendingHeading(pending.kind, pending.count)}</h2>
+          <div className="space-y-1">
+            {pending.items.map((item) => (
+              <Link
+                key={item.id}
+                href={item.href}
+                className="group flex items-center gap-3 rounded-xl bg-white/70 px-3 py-2 transition hover:bg-white"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-slate-900">{item.title}</span>
+                  <span className="block truncate text-xs text-slate-500">
+                    {item.detail}
+                    {item.dueDate ? ` · ${dueLabel(item.dueDate)}` : ""}
+                  </span>
+                </span>
+                {item.count ? (
+                  <span className="rounded-full bg-amber-200 px-2 py-0.5 text-xs font-bold text-amber-900">{item.count}</span>
+                ) : null}
+                <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex gap-1 border-b border-slate-100 p-2">
+          {([
+            { id: "all", label: "Todas" },
+            { id: "unread", label: `No leídas${unread ? ` (${unread})` : ""}` },
+          ] as const).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className={`rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
+                filter === f.id ? "bg-[#4c0519] text-amber-300" : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {f.label}
+            </button>
           ))}
         </div>
-        {/* Footer */}
-        <div className="border-t border-gray-100 px-4 sm:px-6 py-3 sm:py-4 bg-gray-50">
-          <button onClick={loadMore} className="text-blue-500 hover:text-blue-700 font-medium flex items-center justify-center w-full text-sm sm:text-base">
-            <i className="fas fa-sync-alt mr-2"></i> Cargar más
-          </button>
-        </div>
-      </div>
+
+        {loading ? (
+          <div className="flex h-48 items-center justify-center">
+            <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-yellow-600" />
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="flex h-48 flex-col items-center justify-center gap-2 px-4 text-center">
+            <Bell className="h-8 w-8 text-slate-300" />
+            <p className="font-medium text-slate-700">
+              {filter === "unread" ? "No tenés avisos sin leer" : "Todavía no hay avisos"}
+            </p>
+            <p className="text-sm text-slate-500">Acá aparecen las tareas nuevas, el material que suben los profes y las notas.</p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {visible.map((n) => (
+              <li key={n.id} className={`group flex items-start gap-3 px-4 py-3 ${n.is_read ? "" : "bg-yellow-50/50"}`}>
+                <button type="button" onClick={() => open(n)} className="flex min-w-0 flex-1 items-start gap-3 text-left">
+                  <NotificationIcon type={n.type} title={n.title} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-sm ${n.is_read ? "text-slate-700" : "font-semibold text-slate-900"}`}>
+                      {n.title}
+                    </span>
+                    <span className="block text-sm text-slate-500">{n.message}</span>
+                    <span className="mt-0.5 block text-xs text-slate-400">{timeAgo(n.created_at)}</span>
+                  </span>
+                  {!n.is_read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-yellow-500" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => remove(n.id)}
+                  aria-label="Borrar notificación"
+                  title="Borrar"
+                  className="rounded-lg p-1.5 text-slate-300 transition hover:bg-rose-50 hover:text-rose-600 sm:opacity-0 sm:focus:opacity-100 sm:group-hover:opacity-100"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

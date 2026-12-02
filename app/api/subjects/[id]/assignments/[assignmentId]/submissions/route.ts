@@ -6,6 +6,7 @@ import {
   canManageSubject,
   canViewSubject,
 } from "@/app/lib/auth/routeGuards";
+import { notifyUsers } from "@/app/lib/notifications/notify";
 
 /**
  * Verifica que la tarea exista y pertenezca a la materia de la URL.
@@ -304,7 +305,7 @@ export async function PUT(
     const { data: assignmentInfo, error: assignmentInfoError } =
       await supabaseAdmin
         .from("assignments")
-        .select("max_score")
+        .select("max_score, title")
         .eq("id", assignmentId)
         .single();
 
@@ -363,6 +364,19 @@ export async function PUT(
         { error: "Error al calificar la entrega" },
         { status: 500 }
       );
+    }
+
+    // Avisarle al alumno que ya tiene nota
+    if (score !== null && data?.student_id) {
+      const comment = feedback ? ` · "${String(feedback).slice(0, 100)}"` : "";
+      await notifyUsers({
+        userIds: [data.student_id],
+        senderId: guard.user.id,
+        kind: "task_graded",
+        title: `Te calificaron "${assignmentInfo.title}"`,
+        message: `Nota: ${score}${maxScore ? `/${maxScore}` : ""}${comment}`,
+        actionUrl: `/campus/student/subjects/${subjectId}/assignments`,
+      });
     }
 
     return NextResponse.json(normalizeSubmission(data));
