@@ -202,6 +202,16 @@ export const { auth, handlers, signIn, signOut } = NextAuth(async (req) => {
                 return false;
               }
             } else {
+              // Cuentas dadas de baja por un admin o alumnos rechazados no pueden entrar
+              if (existing.is_active === false) {
+                console.warn(`[OAuth] Acceso denegado: la cuenta ${emailAddr} está desactivada.`);
+                return false;
+              }
+              if (existing.role === 'student' && existing.approval_status === 'rejected') {
+                console.warn(`[OAuth] Acceso denegado: el alumno ${emailAddr} fue rechazado.`);
+                return false;
+              }
+
               // 🔄 Actualización de último login y validación de sede
               if (existing.school_id !== schoolId && !isAdminEmail && existing.role !== 'admin') {
                 console.warn(`[OAuth] Acceso denegado: Usuario ${emailAddr} pertenece a otra sede y no es Admin.`);
@@ -256,4 +266,4 @@ export const { auth, handlers, signIn, signOut } = NextAuth(async (req) => {
       },
     },
   }
-})
+})

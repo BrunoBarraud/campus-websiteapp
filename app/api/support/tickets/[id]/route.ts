@@ -44,6 +44,20 @@ export async function PATCH(
       return NextResponse.json({ error: 'Error al actualizar ticket' }, { status: 500 });
     }
 
+    // Avisarle al usuario que su ticket tiene respuesta
+    if (admin_response && ticket?.user_id) {
+      const { error: notifyError } = await supabaseAdmin.from('notifications').insert({
+        user_id: ticket.user_id,
+        sender_id: session.user.id,
+        title: 'Respondieron tu consulta de soporte',
+        message: `"${ticket.subject}": ${String(admin_response).slice(0, 140)}`,
+        type: 'info',
+        action_url: '/campus/support',
+        is_read: false,
+      });
+      if (notifyError) console.error('Error notificando respuesta de ticket:', notifyError);
+    }
+
     return NextResponse.json({ success: true, data: ticket });
   } catch (error) {
     console.error('Error in update ticket API:', error);

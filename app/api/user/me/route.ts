@@ -3,6 +3,13 @@ import { NextResponse } from 'next/server';
 import { requireAuth } from '@/app/lib/auth';
 import { getUserPermissions } from '@/app/lib/types';
 
+const SENSITIVE_FIELDS = [
+  'password',
+  'two_factor_secret',
+  'two_factor_secret_temp',
+  'two_factor_backup_codes',
+];
+
 // GET - Obtener usuario actual con sus permisos
 export async function GET() {
   try {
@@ -22,9 +29,13 @@ export async function GET() {
 
     const permissions = getUserPermissions(currentUser.role);
 
+    // Nunca mandar al navegador datos sensibles (hash de contraseña, secretos 2FA)
+    const safeUser: Record<string, unknown> = { ...currentUser };
+    for (const key of SENSITIVE_FIELDS) delete safeUser[key];
+
     // Devolver los datos del usuario con last_seen actualizado
     return NextResponse.json({
-      ...currentUser,
+      ...safeUser,
       last_seen: new Date().toISOString(),
       online: true,
       permissions

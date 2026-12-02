@@ -140,7 +140,8 @@ export default function SubjectDetailPage() {
         const subjectResponse = await fetch(`/api/subjects/${subjectId}`);
         if (subjectResponse.ok) {
           const subjectData = await subjectResponse.json();
-          setSubject(subjectData);
+          // La API responde { success, data }
+          setSubject(subjectData?.data ?? subjectData);
         }
 
         // Usar refreshData para cargar unidades y contenido
@@ -431,8 +432,10 @@ export default function SubjectDetailPage() {
         <div className="p-4 md:p-8">
           <SubjectHeroCard
             title={subject.name}
+            imageUrl={(subject as any).image_url}
+            cover={(subject as any).cover_settings}
+            coverKey={subject.id}
             teacher={subject.teacher?.name || null}
-            progress={null}
             nextDueLabel={(() => {
               const now = new Date();
               const upcoming = (assignments || [])
@@ -454,7 +457,7 @@ export default function SubjectDetailPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => router.back()}
-                  className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold rounded-xl transition-colors border border-white/20"
+                  className="rounded-xl bg-white/95 px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-md ring-1 ring-black/5 transition-colors hover:bg-white"
                   type="button"
                 >
                   Volver
@@ -463,7 +466,7 @@ export default function SubjectDetailPage() {
                 <button
                   onClick={() => refreshData()}
                   disabled={loading}
-                  className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold rounded-xl transition-colors border border-white/20 disabled:opacity-60"
+                  className="rounded-xl bg-white/95 px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-md ring-1 ring-black/5 transition-colors hover:bg-white disabled:opacity-60"
                   type="button"
                 >
                   {loading ? "Cargando..." : "Refrescar"}
@@ -473,21 +476,21 @@ export default function SubjectDetailPage() {
                   <>
                     <button
                       onClick={handleCreateUnit}
-                      className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold rounded-xl transition-colors border border-white/20"
+                      className="rounded-xl bg-yellow-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md ring-1 ring-black/10 transition-colors hover:bg-yellow-700"
                       type="button"
                     >
                       Nueva Unidad
                     </button>
                     <button
                       onClick={handleCreateContent}
-                      className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold rounded-xl transition-colors border border-white/20"
+                      className="rounded-xl bg-yellow-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md ring-1 ring-black/10 transition-colors hover:bg-yellow-700"
                       type="button"
                     >
                       Nuevo Contenido
                     </button>
                     <button
                       onClick={handleCreateAssignment}
-                      className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold rounded-xl transition-colors border border-white/20"
+                      className="rounded-xl bg-yellow-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md ring-1 ring-black/10 transition-colors hover:bg-yellow-700"
                       type="button"
                     >
                       Nueva Tarea

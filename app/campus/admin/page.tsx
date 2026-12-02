@@ -1,295 +1,229 @@
 "use client";
 
-// Forzar rendering dinámico para evitar errores de SSR
 export const dynamic = "force-dynamic";
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import {
+  BookOpen,
+  ChevronRight,
+  GraduationCap,
+  LifeBuoy,
+  Shield,
+  UserCheck,
+  Users,
+  UserCog,
+} from "lucide-react";
 
-interface AdminDashboardProps {}
+type Stats = {
+  totalUsers: number;
+  totalStudents: number;
+  totalTeachers: number;
+  totalAdmins: number;
+  activeUsers: number;
+  totalSubjects: number;
+};
 
-const AdminDashboard: React.FC<AdminDashboardProps> = () => {
+const EMPTY_STATS: Stats = {
+  totalUsers: 0,
+  totalStudents: 0,
+  totalTeachers: 0,
+  totalAdmins: 0,
+  activeUsers: 0,
+  totalSubjects: 0,
+};
+
+export default function AdminDashboard() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const [stats, setStats] = useState<Stats>(EMPTY_STATS);
+  const [pendingStudents, setPendingStudents] = useState(0);
+  const [openTickets, setOpenTickets] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState({
-    totalUsers: 0,
-    totalSubjects: 0,
-    totalTeachers: 0,
-    totalStudents: 0,
-    totalAdmins: 0,
-    activeUsers: 0,
-  });
 
-  // Verificar autenticación y permisos
+  const isAdmin = session?.user?.role === "admin";
+
+  // Solo administradores
   useEffect(() => {
     if (status === "loading") return;
-
     if (!session) {
       router.push("/campus/auth/login");
       return;
     }
+    if (!isAdmin) router.push("/campus/dashboard");
+  }, [session, status, isAdmin, router]);
 
-    if (session.user?.role !== "admin") {
-      router.push("/campus/dashboard");
-      return;
-    }
-
-    setLoading(false);
-  }, [session, status, router]);
-
-  // Cargar estadísticas
+  // Estadísticas + pendientes de atención, en paralelo
   useEffect(() => {
-    const loadStats = async () => {
+    if (!isAdmin) return;
+
+    const load = async () => {
       try {
-        const response = await fetch("/api/users/stats");
-        if (response.ok) {
-          const data = await response.json();
-          setStats(data);
+        const [statsRes, pendingRes, ticketsRes] = await Promise.all([
+          fetch("/api/users/stats"),
+          fetch("/api/admin/students/pending"),
+          fetch("/api/support/tickets?status=open"),
+        ]);
+
+        if (statsRes.ok) {
+          const data = await statsRes.json();
+          setStats({
+            totalUsers: data.totalUsers ?? 0,
+            totalStudents: data.totalStudents ?? 0,
+            totalTeachers: data.totalTeachers ?? 0,
+            totalAdmins: data.totalAdmins ?? 0,
+            activeUsers: data.activeUsers ?? 0,
+            totalSubjects: data.totalSubjects ?? 0,
+          });
+        }
+        if (pendingRes.ok) {
+          const data = await pendingRes.json();
+          setPendingStudents(Array.isArray(data.data) ? data.data.length : 0);
+        }
+        if (ticketsRes.ok) {
+          const data = await ticketsRes.json();
+          setOpenTickets(Array.isArray(data.data) ? data.data.length : 0);
         }
       } catch (error) {
-        console.error("Error loading stats:", error);
+        console.error("Error cargando el panel de administración:", error);
+      } finally {
+        setLoading(false);
       }
     };
 
-    if (!loading) {
-      loadStats();
-    }
-  }, [loading]);
+    load();
+  }, [isAdmin]);
 
-  if (status === "loading" || loading) {
+  if (status === "loading" || !isAdmin) {
     return (
-      <div className="dashboard-page flex min-h-[60vh] items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-blue-600 mx-auto"></div>
-          <p className="mt-4 text-gray-600">
-            Cargando panel de administración...
-          </p>
-        </div>
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <div className="h-10 w-10 animate-spin rounded-full border-b-2 border-yellow-600" />
       </div>
     );
   }
 
+  const statCards = [
+    { label: "Alumnos", value: stats.totalStudents, icon: GraduationCap },
+    { label: "Profesores", value: stats.totalTeachers, icon: UserCog },
+    { label: "Administradores", value: stats.totalAdmins, icon: Shield },
+    { label: "Materias", value: stats.totalSubjects, icon: BookOpen },
+  ];
+
+  const sections = [
+    {
+      title: "Usuarios",
+      description: "Crear, editar y dar de baja cuentas. Importar y exportar en Excel.",
+      href: "/campus/settings/users",
+      icon: Users,
+    },
+    {
+      title: "Materias",
+      description: "Crear materias, asignar profesores y definir año y división.",
+      href: "/campus/settings/subjects",
+      icon: BookOpen,
+    },
+    {
+      title: "Alumnos pendientes",
+      description: "Aprobar o rechazar a los alumnos que se registraron.",
+      href: "/campus/admin/students",
+      icon: UserCheck,
+      badge: pendingStudents,
+    },
+    {
+      title: "Soporte y mantenimiento",
+      description: "Responder consultas y activar el modo mantenimiento.",
+      href: "/campus/admin/support",
+      icon: LifeBuoy,
+      badge: openTickets,
+    },
+  ];
+
   return (
-    <div className="dashboard-page dashboard-stack">
-      <div className="dashboard-header px-5 py-5 sm:px-6">
-        {/* Header */}
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">
-            Panel de Administración
-          </h1>
-          <p className="text-gray-600 mt-2">
-            Gestiona usuarios, materias y configuraciones del campus
-          </p>
+    <div className="mx-auto w-full max-w-[1600px] space-y-6 p-4 sm:p-6">
+      <header className="border-b border-slate-200 pb-4">
+        <h1 className="text-2xl font-bold text-slate-800">Panel de administración</h1>
+        <p className="text-sm text-slate-500">Resumen del campus y accesos a la gestión.</p>
+      </header>
+
+      {/* Lo que necesita atención */}
+      {(pendingStudents > 0 || openTickets > 0) && (
+        <div className="flex flex-wrap gap-3">
+          {pendingStudents > 0 && (
+            <Link
+              href="/campus/admin/students"
+              className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800 transition hover:bg-amber-100"
+            >
+              {pendingStudents === 1
+                ? "1 alumno espera aprobación"
+                : `${pendingStudents} alumnos esperan aprobación`}
+            </Link>
+          )}
+          {openTickets > 0 && (
+            <Link
+              href="/campus/admin/support"
+              className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm font-medium text-sky-800 transition hover:bg-sky-100"
+            >
+              {openTickets === 1 ? "1 consulta de soporte abierta" : `${openTickets} consultas de soporte abiertas`}
+            </Link>
+          )}
         </div>
+      )}
 
-        {/* Navigation Cards */}
-        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <div
-            onClick={() => router.push("/campus/admin/management")}
-            className="bg-white p-6 rounded-lg shadow hover:shadow-md transition-shadow cursor-pointer border border-gray-200 hover:border-blue-300"
-          >
-            <div className="flex items-center">
-              <div className="flex-shrink-0">
-                <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
-                  <span className="text-blue-600 text-lg">👥</span>
-                </div>
-              </div>
-              <div className="ml-4">
-                <h3 className="text-lg font-medium text-gray-900">
-                  Gestión de Usuarios y Materias
-                </h3>
-                <p className="text-sm text-gray-600">
-                  Vista unificada de usuarios y materias
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div
-            onClick={() => router.push("/campus/settings/subjects")}
-            className="bg-white p-6 rounded-lg shadow hover:shadow-md transition-shadow cursor-pointer border border-gray-200 hover:border-green-300"
-          >
-            <div className="flex items-center">
-              <div className="flex-shrink-0">
-                <div className="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center">
-                  <span className="text-green-600 text-lg">📚</span>
-                </div>
-              </div>
-              <div className="ml-4">
-                <h3 className="text-lg font-medium text-gray-900">
-                  Gestión Avanzada de Materias
-                </h3>
-                <p className="text-sm text-gray-600">
-                  Crear, editar y asignar profesores
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div
-            onClick={() => router.push("/campus/settings")}
-            className="bg-white p-6 rounded-lg shadow hover:shadow-md transition-shadow cursor-pointer border border-gray-200 hover:border-blue-300"
-          >
-            <div className="flex items-center">
-              <div className="flex-shrink-0">
-                <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
-                  <span className="text-purple-600 text-lg">⚙️</span>
-                </div>
-              </div>
-              <div className="ml-4">
-                <h3 className="text-lg font-medium text-gray-900">
-                  Configuraciones
-                </h3>
-                <p className="text-sm text-gray-600">
-                  Ajustes generales del sistema
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div
-            onClick={() => router.push("/campus/admin/students")}
-            className="bg-white p-6 rounded-lg shadow hover:shadow-md transition-shadow cursor-pointer border border-gray-200 hover:border-amber-300"
-          >
-            <div className="flex items-center">
-              <div className="flex-shrink-0">
-                <div className="w-8 h-8 bg-amber-100 rounded-lg flex items-center justify-center">
-                  <span className="text-amber-600 text-lg">⏳</span>
-                </div>
-              </div>
-              <div className="ml-4">
-                <h3 className="text-lg font-medium text-gray-900">
-                  Estudiantes Pendientes
-                </h3>
-                <p className="text-sm text-gray-600">
-                  Aprobar o rechazar nuevos estudiantes
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Estadísticas */}
-        <div className="mt-6 app-panel">
-          <h2 className="text-xl font-semibold text-gray-900 mb-6">
-            📊 Estadísticas del Sistema
-          </h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            <div className="bg-blue-50 p-4 rounded-lg">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
-                    <span className="text-blue-600 text-sm">👥</span>
-                  </div>
-                </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-blue-900">
-                    Total Usuarios
-                  </p>
-                  <p className="text-2xl font-bold text-blue-600">
-                    {stats.totalUsers}
-                  </p>
+      {/* Números */}
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {statCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-yellow-50 text-yellow-700">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-2xl font-bold text-slate-900">{loading ? "–" : card.value}</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{card.label}</p>
                 </div>
               </div>
             </div>
+          );
+        })}
+      </section>
 
-            <div className="bg-green-50 p-4 rounded-lg">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <div className="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center">
-                    <span className="text-green-600 text-sm">🎓</span>
-                  </div>
-                </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-green-900">
-                    Estudiantes
-                  </p>
-                  <p className="text-2xl font-bold text-green-600">
-                    {stats.totalStudents}
-                  </p>
-                </div>
-              </div>
-            </div>
+      {/* Secciones de gestión */}
+      <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {sections.map((section) => {
+          const Icon = section.icon;
+          return (
+            <Link
+              key={section.href}
+              href={section.href}
+              className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-yellow-300 hover:shadow-md"
+            >
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#4c0519] text-amber-300">
+                <Icon className="h-6 w-6" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-900">{section.title}</span>
+                  {!!section.badge && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+                      {section.badge}
+                    </span>
+                  )}
+                </span>
+                <span className="mt-0.5 block text-sm text-slate-500">{section.description}</span>
+              </span>
+              <ChevronRight className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-yellow-700" />
+            </Link>
+          );
+        })}
+      </section>
 
-            <div className="bg-purple-50 p-4 rounded-lg">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
-                    <span className="text-purple-600 text-sm">👨‍🏫</span>
-                  </div>
-                </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-purple-900">
-                    Profesores
-                  </p>
-                  <p className="text-2xl font-bold text-purple-600">
-                    {stats.totalTeachers}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-orange-50 p-4 rounded-lg">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center">
-                    <span className="text-orange-600 text-sm">📚</span>
-                  </div>
-                </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-orange-900">
-                    Materias
-                  </p>
-                  <p className="text-2xl font-bold text-orange-600">
-                    {stats.totalSubjects}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-red-50 p-4 rounded-lg">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <div className="w-8 h-8 bg-red-100 rounded-lg flex items-center justify-center">
-                    <span className="text-red-600 text-sm">👑</span>
-                  </div>
-                </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-red-900">
-                    Administradores
-                  </p>
-                  <p className="text-2xl font-bold text-red-600">
-                    {stats.totalAdmins}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-teal-50 p-4 rounded-lg">
-              <div className="flex items-center">
-                <div className="flex-shrink-0">
-                  <div className="w-8 h-8 bg-teal-100 rounded-lg flex items-center justify-center">
-                    <span className="text-teal-600 text-sm">✅</span>
-                  </div>
-                </div>
-                <div className="ml-4">
-                  <p className="text-sm font-medium text-teal-900">
-                    Usuarios Activos
-                  </p>
-                  <p className="text-2xl font-bold text-teal-600">
-                    {stats.activeUsers}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <p className="text-xs text-slate-400">
+        {loading ? "" : `${stats.activeUsers} de ${stats.totalUsers} cuentas activas.`}
+      </p>
     </div>
   );
-};
-
-export default AdminDashboard;
+}

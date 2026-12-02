@@ -178,3 +178,31 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+
+/**
+ * DELETE - Eliminar todas las notificaciones del usuario actual
+ */
+export async function DELETE() {
+  try {
+    const session = await auth();
+
+    if (!session?.user) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    }
+
+    const { error } = await supabaseAdmin
+      .from('notifications')
+      .delete()
+      .eq('user_id', session.user.id);
+
+    if (error) {
+      console.error('Error al eliminar notificaciones:', error);
+      return NextResponse.json({ error: 'Error al eliminar notificaciones' }, { status: 500 });
+    }
+
+    return NextResponse.json({ message: 'Notificaciones eliminadas' });
+  } catch (error) {
+    console.error('Error inesperado al eliminar notificaciones:', error);
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 });
+  }
+}

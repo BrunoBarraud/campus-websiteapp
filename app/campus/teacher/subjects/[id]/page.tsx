@@ -6,7 +6,8 @@ import { useRouter, useParams } from "next/navigation";
 import UnitAccordionTeacher from "../../../../../components/teacher/UnitAccordionTeacher";
 import SubjectImageEditor from "../../../../../components/dashboard/SubjectImageEditor";
 import SubjectHeroCard from "@/components/subjects/SubjectHeroCard";
-import { BarChart3, FileUp, MessageSquare, Plus, Users, ListChecks, ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { BarChart3, ChevronRight, ClipboardCheck, MessageSquare, Plus, Users } from "lucide-react";
 interface Subject {
   id: string;
   name: string;
@@ -15,6 +16,7 @@ interface Subject {
   year: number;
   division?: string;
   image_url: string | null;
+  cover_settings?: unknown;
 }
 
 export default function TeacherSubjectPage() {
@@ -37,7 +39,7 @@ export default function TeacherSubjectPage() {
     if (status === "loading") return;
 
     if (!session || !session.user) {
-      router.push("/campus/login");
+      router.push("/campus/auth/login");
       return;
     }
 
@@ -49,7 +51,8 @@ export default function TeacherSubjectPage() {
     fetchSubject();
     fetchNextDue();
     fetchTeacherStats();
-  }, [session, status, router, subjectId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, session?.user?.id, session?.user?.role, subjectId]);
 
   const fetchTeacherStats = async () => {
     try {
@@ -205,156 +208,128 @@ export default function TeacherSubjectPage() {
     );
   }
 
+  const courseLabel = `${subject.year}°${subject.division ? ` ${subject.division}` : ""}`;
+  const pending = teacherStats?.pendingCorrections ?? 0;
+
+  const statCards = [
+    {
+      label: "Alumnos",
+      value: teacherStats ? String(teacherStats.studentsCount) : "—",
+      detail: "inscriptos en el curso",
+      href: `/campus/teacher/subjects/${subjectId}/students`,
+      cta: "Ver lista",
+      icon: Users,
+      highlight: false,
+    },
+    {
+      label: "Por corregir",
+      value: teacherStats ? String(pending) : "—",
+      detail: pending === 1 ? "entrega sin nota" : "entregas sin nota",
+      href: `/campus/teacher/subjects/${subjectId}/assignments`,
+      cta: "Ir a tareas",
+      icon: ClipboardCheck,
+      highlight: pending > 0,
+    },
+    {
+      label: "Participación",
+      value:
+        teacherStats && teacherStats.participation !== null ? `${teacherStats.participation}%` : "—",
+      detail: "entregó al menos una tarea",
+      href: null,
+      cta: null,
+      icon: BarChart3,
+      highlight: false,
+    },
+  ];
+
   return (
-    <div className="dashboard-page dashboard-stack font-sans text-slate-800">
+    <div className="dashboard-page font-sans text-slate-800">
       <SubjectHeroCard
         title={subject.name}
-        teacher={session?.user?.name || null}
-        progress={null}
+        courseLabel={courseLabel}
+        imageUrl={subject.image_url}
+        cover={subject.cover_settings}
+        coverKey={subject.id}
         nextDueLabel={nextDueLabel}
         rightSlot={
-          <div className="flex items-center gap-2">
-            <SubjectImageEditor
-              subjectId={subjectId}
-              currentImage={subject.image_url || ""}
-              canEdit={true}
-              onUpdated={(newUrl: string) => setSubject((prev) => (prev ? { ...prev, image_url: newUrl } : prev))}
-            />
-          </div>
+          <SubjectImageEditor
+            subjectId={subjectId}
+            subjectName={subject.name}
+            currentImage={subject.image_url || ""}
+            currentCover={subject.cover_settings}
+            canEdit={true}
+            onUpdated={(newUrl, cover) =>
+              setSubject((prev) =>
+                prev ? { ...prev, image_url: newUrl || null, cover_settings: cover } : prev
+              )
+            }
+          />
         }
       />
 
-      <div className="mx-auto w-full max-w-4xl">
-        <section className="app-panel">
-          <div className="mb-5 flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-            <div>
-              <div className="flex items-center gap-2 mb-1 flex-wrap">
-                <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-slate-900">{subject.name}</h2>
-                <span className="bg-indigo-100 text-indigo-700 text-xs px-2 py-0.5 rounded font-bold uppercase tracking-wider">
-                  {`${subject.year}°${subject.division ? ` '${subject.division}'` : ""}`}
-                </span>
-              </div>
-              <p className="text-slate-500 text-sm">Panel de Docente</p>
-            </div>
-
-            <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
-              <button
-                className="flex items-center gap-2 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 sm:px-4"
-                type="button"
-                onClick={() => window.dispatchEvent(new Event("teacher-open-add-unit"))}
-              >
-                <Plus className="w-4 h-4" /> <span className="hidden sm:inline">Nueva Unidad</span><span className="sm:hidden">Unidad</span>
-              </button>
-              <a
-                className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 sm:px-4"
-                href={`/campus/teacher/subjects/${subjectId}/forums`}
-              >
-                <MessageSquare className="w-4 h-4" /> <span className="hidden sm:inline">Avisos</span><span className="sm:hidden">Avisos</span>
-              </a>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <a
-              href={`/campus/teacher/subjects/${subjectId}/students`}
-              className="app-panel-muted flex cursor-pointer items-center gap-4 p-4 transition-colors hover:border-blue-200 hover:bg-blue-50"
-            >
-              <div className="p-3 bg-blue-100 text-blue-600 rounded-lg">
-                <Users className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-slate-800">{teacherStats ? teacherStats.studentsCount : "—"}</p>
-                <p className="text-xs text-slate-500 uppercase font-bold tracking-wide">Alumnos inscriptos</p>
-              </div>
-            </a>
-
-            <div className="app-panel-muted flex items-center gap-4 p-4">
-              <div className="p-3 bg-amber-100 text-amber-600 rounded-lg">
-                <FileUp className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-slate-800">{teacherStats ? teacherStats.pendingCorrections : "—"}</p>
-                <p className="text-xs text-slate-500 uppercase font-bold tracking-wide">Por corregir</p>
-              </div>
-            </div>
-
-            <div className="app-panel-muted flex items-center gap-4 p-4">
-              <div className="p-3 bg-emerald-100 text-emerald-600 rounded-lg">
-                <BarChart3 className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-slate-800">
-                  {teacherStats
-                    ? teacherStats.participation === null
-                      ? "—"
-                      : `${teacherStats.participation}%`
-                    : "—"}
+      <div className="mx-auto w-full max-w-5xl space-y-8">
+        {/* Resumen del curso */}
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {statCards.map((card) => {
+            const Icon = card.icon;
+            const body = (
+              <>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{card.label}</span>
+                  <Icon className={`h-5 w-5 ${card.highlight ? "text-amber-600" : "text-slate-400"}`} />
+                </div>
+                <p className={`mt-2 text-3xl font-bold ${card.highlight ? "text-amber-700" : "text-slate-900"}`}>
+                  {card.value}
                 </p>
-                <p className="text-xs text-slate-500 uppercase font-bold tracking-wide">Participación</p>
+                <p className="text-sm text-slate-500">{card.detail}</p>
+                {card.cta ? (
+                  <span className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-yellow-700 group-hover:text-yellow-800">
+                    {card.cta} <ChevronRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
+                  </span>
+                ) : null}
+              </>
+            );
+            const base = `rounded-2xl border bg-white p-4 shadow-sm ${
+              card.highlight ? "border-amber-300 bg-amber-50/40" : "border-slate-200"
+            }`;
+            return card.href ? (
+              <Link key={card.label} href={card.href} className={`group ${base} transition hover:border-yellow-300 hover:shadow-md`}>
+                {body}
+              </Link>
+            ) : (
+              <div key={card.label} className={base}>
+                {body}
               </div>
-            </div>
-          </div>
-
-          <div className="mt-5 border-t border-slate-100 pt-4">
-            <div className="mb-3">
-              <h3 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-500">
-                Accesos rapidos
-              </h3>
-            </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <button
-              type="button"
-              onClick={() => router.push(`/campus/teacher/subjects/${subjectId}/assignments`)}
-               className="rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left transition hover:border-indigo-200 hover:bg-indigo-50/50"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">Gestionar tareas</p>
-                  <p className="text-xs text-slate-500 mt-1">Crear, editar y revisar entregas</p>
-                </div>
-                <ListChecks className="w-5 h-5 text-indigo-600" />
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => router.push(`/campus/teacher/subjects/${subjectId}/forums`)}
-               className="rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left transition hover:border-indigo-200 hover:bg-indigo-50/50"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">Foros y avisos</p>
-                  <p className="text-xs text-slate-500 mt-1">Responder dudas y abrir debates</p>
-                </div>
-                <MessageSquare className="w-5 h-5 text-indigo-600" />
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => router.push(`/campus/teacher/subjects/${subjectId}/students`)}
-               className="rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left transition hover:border-indigo-200 hover:bg-indigo-50/50"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">Ver alumnos</p>
-                  <p className="text-xs text-slate-500 mt-1">Acceder rápido al curso y sus entregas</p>
-                </div>
-                <ArrowRight className="w-5 h-5 text-indigo-600" />
-              </div>
-            </button>
-            </div>
-          </div>
+            );
+          })}
         </section>
 
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-semibold text-slate-900">Unidades y contenido</h3>
-            <p className="text-sm text-slate-500">Organiza materiales, tareas y foros por unidad.</p>
+        {/* Contenido */}
+        <section>
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">Unidades y contenido</h2>
+              <p className="text-sm text-slate-500">Materiales, tareas y foros organizados por unidad.</p>
+            </div>
+            <div className="flex gap-2">
+              <Link
+                href={`/campus/teacher/subjects/${subjectId}/forums`}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                <MessageSquare className="h-4 w-4" /> Foros
+              </Link>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event("teacher-open-add-unit"))}
+                className="inline-flex items-center gap-2 rounded-xl bg-yellow-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-yellow-700"
+              >
+                <Plus className="h-4 w-4" /> Nueva unidad
+              </button>
+            </div>
           </div>
-        </div>
 
-        <UnitAccordionTeacher subjectId={subjectId} subjectName={subject?.name || ""} />
+          <UnitAccordionTeacher subjectId={subjectId} subjectName={subject?.name || ""} />
+        </section>
       </div>
     </div>
   );

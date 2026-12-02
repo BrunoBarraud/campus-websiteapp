@@ -3,960 +3,654 @@
 // Forzar rendering dinámico para evitar errores de SSR
 export const dynamic = "force-dynamic";
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { BookOpen, Eye, Pencil, Plus, Search, Trash2, UserX, X } from "lucide-react";
 import SubjectImageEditor from "@/components/dashboard/SubjectImageEditor";
-import {
-  FiPlus,
-  FiEdit,
-  FiTrash2,
-  FiBook,
-  FiUser,
-  FiCalendar,
-} from "react-icons/fi";
+import SubjectCover from "@/components/subjects/SubjectCover";
 import { User, Subject } from "@/app/lib/types";
-import SimpleModal from "@/components/common/SimpleModal";
 import { yearHasDivisions } from "@/app/lib/utils/divisions";
 
-interface EditSubjectModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  onSave: (data: any) => void;
-  subject?: Subject | null;
-  teachers: User[];
-}
+const YEARS = [1, 2, 3, 4, 5, 6];
 
-function EditSubjectModal({
-  isOpen,
-  onClose,
-  onSave,
+type FormState = {
+  name: string;
+  code: string;
+  description: string;
+  year: number;
+  division: string;
+  teacher_id: string;
+};
+
+const EMPTY_FORM: FormState = { name: "", code: "", description: "", year: 1, division: "A", teacher_id: "" };
+
+const courseLabel = (s: Pick<Subject, "year" | "division">) => `${s.year}°${s.division ? ` ${s.division}` : ""}`;
+
+/* ------------------------------------------------------------------ */
+/* Formulario de alta / edición                                        */
+/* ------------------------------------------------------------------ */
+
+function SubjectFormModal({
   subject,
   teachers,
-}: EditSubjectModalProps) {
-  const [formData, setFormData] = useState({
-    name: "",
-    code: "",
-    description: "",
-    year: 1,
-    division: "A",
-    teacher_id: "",
-    image_url: "",
-  });
+  saving,
+  error,
+  onClose,
+  onSave,
+}: {
+  subject: Subject | null;
+  teachers: User[];
+  saving: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSave: (data: FormState) => void;
+}) {
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
-  // Función para manejar cambio de año y limpiar división si es necesario
-  const handleYearChange = (year: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      year,
-      // Si es 5° o 6° año, limpiar la división
-      division: yearHasDivisions(year) ? prev.division : "",
-    }));
-  };
-
-  // Actualizar los datos cuando cambie el subject
   useEffect(() => {
-    if (subject) {
-      setFormData({
-        name: subject.name || "",
-        code: subject.code || "",
-        description: subject.description || "",
-        year: subject.year || 1,
-        division: yearHasDivisions(subject.year || 1)
-          ? subject.division || "A"
-          : "",
-        teacher_id: subject.teacher_id || "",
-        image_url: subject.image_url || "",
-      });
-    } else {
-      setFormData({
-        name: "",
-        code: "",
-        description: "",
-        year: 1,
-        division: "A", // Por defecto A para años 1-4
-        teacher_id: "",
-        image_url: "",
-      });
-    }
+    setForm(
+      subject
+        ? {
+            name: subject.name || "",
+            code: subject.code || "",
+            description: subject.description || "",
+            year: subject.year || 1,
+            division: yearHasDivisions(subject.year || 1) ? subject.division || "A" : "",
+            teacher_id: subject.teacher_id || "",
+          }
+        : EMPTY_FORM
+    );
   }, [subject]);
 
-  const handleSave = () => {
-    if (formData.name.trim() && formData.code.trim()) {
-      onSave({
-        id: subject?.id,
-        ...formData,
-        name: formData.name.trim(),
-        code: formData.code.trim(),
-        // Solo enviar division si el año requiere división
-        division: yearHasDivisions(formData.year) ? formData.division : null,
-      });
-      onClose();
-    }
-  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !saving && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose, saving]);
+
+  const set = (patch: Partial<FormState>) => setForm((prev) => ({ ...prev, ...patch }));
+  const canSave = form.name.trim() && form.code.trim() && !saving;
+
+  const input =
+    "w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-yellow-400 focus:ring-4 focus:ring-yellow-100";
+  const label = "mb-1.5 block text-sm font-medium text-slate-700";
 
   return (
-    <SimpleModal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={subject ? `Editar: ${subject.name}` : "Nueva Materia"}
+    <div
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/60 backdrop-blur-sm sm:items-center sm:p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}
     >
-      <div
-        style={{
-          backgroundColor: "#d1fae5",
-          padding: "16px",
-          borderRadius: "8px",
-          marginBottom: "24px",
-          border: "2px solid #10b981",
+      <form
+        className="flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canSave) onSave(form);
         }}
       >
-        <p
-          style={{ color: "#047857", fontWeight: "bold", textAlign: "center" }}
-        >
-          Actualizar Materia
-        </p>
-      </div>
-
-      {/* Nombre */}
-      <div style={{ marginBottom: "16px" }}>
-        <label
-          style={{
-            display: "block",
-            fontWeight: "bold",
-            marginBottom: "8px",
-            color: "#374151",
-          }}
-        >
-          Nombre de la Materia: *
-        </label>
-        <input
-          type="text"
-          value={formData.name}
-          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-          style={{
-            width: "100%",
-            padding: "12px",
-            border: "2px solid #d1d5db",
-            borderRadius: "4px",
-            fontSize: "16px",
-            backgroundColor: "white",
-          }}
-          placeholder="Ej: Matemática"
-        />
-      </div>
-
-      {/* Código */}
-      <div style={{ marginBottom: "16px" }}>
-        <label
-          style={{
-            display: "block",
-            fontWeight: "bold",
-            marginBottom: "8px",
-            color: "#374151",
-          }}
-        >
-          Código: *
-        </label>
-        <input
-          type="text"
-          value={formData.code}
-          onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-          style={{
-            width: "100%",
-            padding: "12px",
-            border: "2px solid #d1d5db",
-            borderRadius: "4px",
-            fontSize: "16px",
-            backgroundColor: "white",
-          }}
-          placeholder="Ej: MAT101"
-        />
-      </div>
-
-      {/* Descripción */}
-      <div style={{ marginBottom: "16px" }}>
-        <label
-          style={{
-            display: "block",
-            fontWeight: "bold",
-            marginBottom: "8px",
-            color: "#374151",
-          }}
-        >
-          Descripción:
-        </label>
-        <textarea
-          value={formData.description}
-          onChange={(e) =>
-            setFormData({ ...formData, description: e.target.value })
-          }
-          rows={3}
-          style={{
-            width: "100%",
-            padding: "12px",
-            border: "2px solid #d1d5db",
-            borderRadius: "4px",
-            fontSize: "16px",
-            backgroundColor: "white",
-            resize: "vertical",
-          }}
-          placeholder="Descripción de la materia..."
-        />
-      </div>
-
-      {/* Año y División */}
-      <div style={{ display: "flex", gap: "16px", marginBottom: "16px" }}>
-        <div style={{ flex: 1 }}>
-          <label
-            style={{
-              display: "block",
-              fontWeight: "bold",
-              marginBottom: "8px",
-              color: "#374151",
-            }}
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <h2 className="text-lg font-semibold text-slate-900">{subject ? "Editar materia" : "Nueva materia"}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Cerrar"
           >
-            Año:
-          </label>
-          <select
-            value={formData.year}
-            onChange={(e) => handleYearChange(parseInt(e.target.value))}
-            style={{
-              width: "100%",
-              padding: "12px",
-              border: "2px solid #d1d5db",
-              borderRadius: "4px",
-              fontSize: "16px",
-              backgroundColor: "white",
-            }}
-          >
-            {[1, 2, 3, 4, 5, 6].map((year) => (
-              <option key={year} value={year}>
-                {year}°
-              </option>
-            ))}
-          </select>
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
-        <div style={{ flex: 1 }}>
-          <label
-            style={{
-              display: "block",
-              fontWeight: "bold",
-              marginBottom: "8px",
-              color: "#374151",
-            }}
-          >
-            División:
-          </label>
-          {yearHasDivisions(formData.year) ? (
-            <select
-              value={formData.division}
-              onChange={(e) =>
-                setFormData({ ...formData, division: e.target.value })
-              }
-              style={{
-                width: "100%",
-                padding: "12px",
-                border: "2px solid #d1d5db",
-                borderRadius: "4px",
-                fontSize: "16px",
-                backgroundColor: "white",
-              }}
-            >
-              {["A", "B"].map((division) => (
-                <option key={division} value={division}>
-                  {division}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <div
-              style={{
-                width: "100%",
-                padding: "12px",
-                border: "2px solid #e5e7eb",
-                borderRadius: "4px",
-                fontSize: "16px",
-                backgroundColor: "#f9fafb",
-                color: "#6b7280",
-                fontStyle: "italic",
-              }}
-            >
-              Sin división (5° y 6° año)
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Profesor */}
-      <div style={{ marginBottom: "24px" }}>
-        <div>
-          <label
-            style={{
-              display: "block",
-              fontWeight: "bold",
-              marginBottom: "8px",
-              color: "#374151",
-            }}
-          >
-            Profesor:
-          </label>
-          <select
-            value={formData.teacher_id}
-            onChange={(e) =>
-              setFormData({ ...formData, teacher_id: e.target.value })
-            }
-            style={{
-              width: "100%",
-              padding: "12px",
-              border: "2px solid #d1d5db",
-              borderRadius: "4px",
-              fontSize: "16px",
-              backgroundColor: "white",
-            }}
-          >
-            <option value="">Sin asignar</option>
-            {teachers.map((teacher) => (
-              <option key={teacher.id} value={teacher.id}>
-                {teacher.name} ({teacher.email})
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Imagen de la materia y editor */}
-      <div style={{ marginBottom: "24px" }}>
-        <label
-          style={{
-            display: "block",
-            fontWeight: "bold",
-            marginBottom: "8px",
-            color: "#374151",
-          }}
-        >
-          Imagen de la Materia:
-        </label>
-        <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
-          {formData.image_url ? (
-            <img
-              src={formData.image_url}
-              alt="Imagen materia"
-              style={{ width: 80, height: 80, objectFit: "cover", borderRadius: 8, border: "1px solid #e5e7eb" }}
-              onError={(e: any) => (e.currentTarget.src = "/images/subjects/default.svg")}
+        <div className="space-y-4 overflow-y-auto px-5 py-5">
+          <div>
+            <label htmlFor="subject-name" className={label}>
+              Nombre *
+            </label>
+            <input
+              id="subject-name"
+              className={input}
+              value={form.name}
+              onChange={(e) => set({ name: e.target.value })}
+              placeholder="Ej: Biología"
+              autoFocus
             />
-          ) : (
-            <div style={{ width: 80, height: 80, borderRadius: 8, background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #e5e7eb" }}>
-              <i className="fas fa-book text-yellow-600"></i>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="subject-code" className={label}>
+                Código *
+              </label>
+              <input
+                id="subject-code"
+                className={`${input} uppercase`}
+                value={form.code}
+                onChange={(e) => set({ code: e.target.value.toUpperCase() })}
+                placeholder="Ej: BIO1A"
+              />
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="subject-year" className={label}>
+                  Año
+                </label>
+                <select
+                  id="subject-year"
+                  className={input}
+                  value={form.year}
+                  onChange={(e) => {
+                    const year = Number(e.target.value);
+                    set({ year, division: yearHasDivisions(year) ? form.division || "A" : "" });
+                  }}
+                >
+                  {YEARS.map((y) => (
+                    <option key={y} value={y}>
+                      {y}°
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="subject-division" className={label}>
+                  División
+                </label>
+                <select
+                  id="subject-division"
+                  className={`${input} disabled:bg-slate-50 disabled:text-slate-400`}
+                  value={form.division}
+                  disabled={!yearHasDivisions(form.year)}
+                  onChange={(e) => set({ division: e.target.value })}
+                >
+                  {yearHasDivisions(form.year) ? (
+                    <>
+                      <option value="A">A</option>
+                      <option value="B">B</option>
+                    </>
+                  ) : (
+                    <option value="">—</option>
+                  )}
+                </select>
+              </div>
+            </div>
+          </div>
+          {!yearHasDivisions(form.year) && (
+            <p className="-mt-2 text-xs text-slate-500">5° y 6° año no tienen división.</p>
           )}
 
           <div>
-            <p style={{ margin: 0, color: "#374151", fontSize: 14 }}>Pegar URL o subir archivo</p>
-            <div style={{ marginTop: 8 }}>
-              <SubjectImageEditor
-                subjectId={subject?.id || ""}
-                currentImage={formData.image_url || ""}
-                canEdit={true}
-                onUpdated={(newUrl: string) => {
-                  // Actualizar el formulario con la nueva URL para que al guardar incluya la imagen
-                  setFormData((prev) => ({ ...prev, image_url: newUrl }));
-                }}
-              />
-            </div>
+            <label htmlFor="subject-teacher" className={label}>
+              Profesor
+            </label>
+            <select
+              id="subject-teacher"
+              className={input}
+              value={form.teacher_id}
+              onChange={(e) => set({ teacher_id: e.target.value })}
+            >
+              <option value="">Sin asignar</option>
+              {[...teachers]
+                .sort((a, b) => (a.name || "").localeCompare(b.name || "", "es"))
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+            </select>
           </div>
-        </div>
-      </div>
 
-      <div
-        style={{
-          display: "flex",
-          gap: "12px",
-          justifyContent: "flex-end",
-        }}
-      >
-        <button
-          onClick={onClose}
-          style={{
-            padding: "12px 24px",
-            backgroundColor: "#6b7280",
-            color: "white",
-            border: "none",
-            borderRadius: "4px",
-            fontSize: "16px",
-            cursor: "pointer",
-          }}
-        >
-          Cancelar
-        </button>
-        <button
-          onClick={handleSave}
-          disabled={!formData.name.trim() || !formData.code.trim()}
-          style={{
-            padding: "12px 24px",
-            backgroundColor:
-              formData.name.trim() && formData.code.trim()
-                ? "#10b981"
-                : "#9ca3af",
-            color: "white",
-            border: "none",
-            borderRadius: "4px",
-            fontSize: "16px",
-            cursor:
-              formData.name.trim() && formData.code.trim()
-                ? "pointer"
-                : "not-allowed",
-          }}
-        >
-          {subject ? "Actualizar" : "Crear"}
-        </button>
-      </div>
-    </SimpleModal>
+          <div>
+            <label htmlFor="subject-description" className={label}>
+              Descripción
+            </label>
+            <textarea
+              id="subject-description"
+              className={`${input} min-h-[80px] resize-y`}
+              value={form.description}
+              onChange={(e) => set({ description: e.target.value })}
+              placeholder="Opcional"
+            />
+          </div>
+
+          {!subject && (
+            <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
+              Al crearla se inscribe automáticamente a los alumnos de ese año y división. La portada se
+              elige después, desde la tabla o desde la página de la materia.
+            </p>
+          )}
+
+          {error && (
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={!canSave}
+            className="rounded-xl bg-yellow-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-yellow-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving ? "Guardando…" : subject ? "Guardar cambios" : "Crear materia"}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Página                                                              */
+/* ------------------------------------------------------------------ */
+
 export default function SubjectsManagementPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [filteredSubjects, setFilteredSubjects] = useState<Subject[]>([]);
   const [teachers, setTeachers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [selectedYear, setSelectedYear] = useState<number | "all">("all");
-  const [selectedDivision, setSelectedDivision] = useState<string | "all">(
-    "all"
-  );
-  const [showModal, setShowModal] = useState(false);
-  const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [year, setYear] = useState<number | "all">(1);
+  const [division, setDivision] = useState<string>("all");
+  const [onlyUnassigned, setOnlyUnassigned] = useState(false);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Subject | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: "ok" | "error"; text: string } | null>(null);
 
   useEffect(() => {
     loadSubjects();
     loadTeachers();
   }, []);
 
+  // Los avisos se van solos
   useEffect(() => {
-    filterSubjects();
-  }, [subjects, searchTerm, selectedYear, selectedDivision]);
-
-  const loadTeachers = async () => {
-    try {
-      console.log("👨‍🏫 Cargando profesores...");
-
-      // Crear una API simple para obtener profesores
-      const response = await fetch("/api/users?role=teacher");
-
-      if (response.ok) {
-        const result = await response.json();
-        if (result.success && Array.isArray(result.data)) {
-          console.log("✅ Profesores cargados:", result.data.length);
-          setTeachers(result.data);
-        } else {
-          console.warn("⚠️ No se pudieron cargar los profesores");
-          setTeachers([]);
-        }
-      } else {
-        console.error(
-          "❌ Error al cargar profesores - Status:",
-          response.status
-        );
-        setTeachers([]);
-      }
-    } catch (error) {
-      console.error("💥 Error al cargar profesores:", error);
-      setTeachers([]);
-    }
-  };
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const loadSubjects = async () => {
     try {
-      setLoading(true);
-      console.log("🔄 Cargando materias...");
-
-      // Usar directamente la API pública que hemos simplificado
-      const response = await fetch("/api/subjects");
-      console.log("📡 Response status:", response.status);
-
-      if (response.ok) {
-        const result = await response.json();
-        console.log("📊 Response data:", result);
-
-        if (result.success && Array.isArray(result.data)) {
-          console.log("✅ Materias cargadas:", result.data.length);
-          setSubjects(result.data);
-        } else {
-          console.warn("⚠️ Respuesta inesperada de la API:", result);
-          setSubjects([]);
-        }
-      } else {
-        const errorText = await response.text();
-        console.error(
-          "❌ Error al cargar materias - Status:",
-          response.status,
-          "Response:",
-          errorText
-        );
-
-        // Si aún falla, intentar con la API de admin
-        console.log("🔄 Intentando con API de admin...");
-        const adminResponse = await fetch("/api/admin/subjects");
-        console.log("📡 Admin API Response status:", adminResponse.status);
-
-        if (adminResponse.ok) {
-          const adminResult = await adminResponse.json();
-          if (adminResult.success && Array.isArray(adminResult.data)) {
-            console.log(
-              "✅ Materias cargadas desde admin API:",
-              adminResult.data.length
-            );
-            setSubjects(adminResult.data);
-          }
-        }
-      }
-    } catch (error) {
-      console.error("💥 Error al cargar materias:", error);
+      setLoadError(null);
+      const res = await fetch("/api/admin/subjects");
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || "No se pudieron cargar las materias");
+      setSubjects(Array.isArray(json) ? json : json.data || []);
+    } catch (err: any) {
+      setLoadError(err?.message || "No se pudieron cargar las materias");
     } finally {
       setLoading(false);
     }
   };
 
-  const filterSubjects = () => {
-    let filtered = subjects;
-
-    if (searchTerm) {
-      filtered = filtered.filter(
-        (subject) =>
-          subject.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          subject.code.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-    }
-
-    if (selectedYear !== "all") {
-      filtered = filtered.filter((subject) => subject.year === selectedYear);
-    }
-
-    if (selectedDivision !== "all") {
-      if (selectedDivision === "sin-division") {
-        // Filtrar materias sin división (5° y 6° año)
-        filtered = filtered.filter(
-          (subject) => !subject.division || subject.division === ""
-        );
-      } else {
-        // Filtrar por división específica (A o B)
-        filtered = filtered.filter(
-          (subject) => subject.division === selectedDivision
-        );
-      }
-    }
-
-    setFilteredSubjects(filtered);
-  };
-
-  const handleCreateSubject = () => {
-    setEditingSubject(null);
-    setShowModal(true);
-  };
-
-  const handleEditSubject = (subject: Subject) => {
-    console.log("🔧 Editando materia:", subject.name);
-    setEditingSubject(subject);
-    setShowModal(true);
-  };
-
-  const handleSaveSubject = async (subjectData: any) => {
+  const loadTeachers = async () => {
     try {
-      console.log("💾 Guardando materia:", subjectData);
-
-      if (editingSubject) {
-        // Actualizar materia existente - usando API de admin
-        console.log(`🔄 Actualizando materia con ID: ${editingSubject.id}`);
-        const response = await fetch(
-          `/api/admin/subjects/${editingSubject.id}`,
-          {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(subjectData),
-          }
-        );
-
-        console.log("📡 Response status:", response.status);
-
-        if (response.ok) {
-          const result = await response.json();
-          console.log("✅ Materia actualizada exitosamente:", result);
-          alert("✅ Materia actualizada exitosamente");
-          loadSubjects();
-        } else {
-          const errorData = await response.json();
-          console.error("❌ Error al actualizar materia:", errorData);
-          alert(
-            `❌ Error al actualizar: ${errorData.error || "Error desconocido"}`
-          );
-        }
-      } else {
-        // Crear nueva materia - usando API de admin
-        console.log("➕ Creando nueva materia");
-        const response = await fetch("/api/admin/subjects", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(subjectData),
-        });
-
-        console.log("📡 Response status:", response.status);
-
-        if (response.ok) {
-          const result = await response.json();
-          console.log("✅ Materia creada exitosamente:", result);
-          alert("✅ Materia creada exitosamente");
-          loadSubjects();
-        } else {
-          const errorData = await response.json();
-          console.error("❌ Error al crear materia:", errorData);
-          alert(`❌ Error al crear: ${errorData.error || "Error desconocido"}`);
-        }
-      }
-    } catch (error) {
-      console.error("💥 Error inesperado al guardar materia:", error);
-      alert(`💥 Error inesperado: ${error}`);
+      const res = await fetch("/api/users?role=teacher");
+      const json = await res.json();
+      setTeachers(res.ok && Array.isArray(json?.data) ? json.data : []);
+    } catch {
+      setTeachers([]);
     }
   };
 
-  const handleDeleteSubject = async (subjectId: string) => {
-    if (confirm("¿Estás seguro de que quieres eliminar esta materia?")) {
-      try {
-        console.log(`🗑️ Eliminando materia con ID: ${subjectId}`);
-        const response = await fetch(`/api/subjects/${subjectId}`, {
-          method: "DELETE",
-        });
-
-        console.log("📡 Delete response status:", response.status);
-
-        if (response.ok) {
-          const result = await response.json();
-          console.log("✅ Materia eliminada exitosamente:", result);
-          alert("✅ Materia eliminada exitosamente");
-          loadSubjects();
-        } else {
-          const errorData = await response.json();
-          console.error("❌ Error al eliminar materia:", errorData);
-          alert(
-            `❌ Error al eliminar: ${errorData.error || "Error desconocido"}`
-          );
+  // Filtros: el buscador ignora el año para encontrar una materia en todo el campus
+  const searching = search.trim().length > 0;
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return subjects
+      .filter((s) => {
+        if (q) {
+          const haystack = [s.name, s.code, s.teacher?.name].filter(Boolean).join(" ").toLowerCase();
+          if (!haystack.includes(q)) return false;
+        } else if (year !== "all" && s.year !== year) {
+          return false;
         }
-      } catch (error) {
-        console.error("💥 Error inesperado al eliminar materia:", error);
-        alert(`💥 Error inesperado: ${error}`);
+        if (division !== "all" && (s.division || "") !== division) return false;
+        if (onlyUnassigned && s.teacher_id) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          a.year - b.year ||
+          (a.division || "").localeCompare(b.division || "") ||
+          a.name.localeCompare(b.name, "es")
+      );
+  }, [subjects, search, year, division, onlyUnassigned]);
+
+  const countByYear = useMemo(() => {
+    const map = new Map<number, number>();
+    subjects.forEach((s) => map.set(s.year, (map.get(s.year) || 0) + 1));
+    return map;
+  }, [subjects]);
+
+  const unassignedCount = subjects.filter((s) => !s.teacher_id).length;
+  const courseCount = new Set(subjects.map((s) => courseLabel(s))).size;
+
+  const openCreate = () => {
+    setEditing(null);
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const openEdit = (subject: Subject) => {
+    setEditing(subject);
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const saveSubject = async (form: FormState) => {
+    setSaving(true);
+    setFormError(null);
+    try {
+      const payload = {
+        ...form,
+        name: form.name.trim(),
+        code: form.code.trim(),
+        division: yearHasDivisions(form.year) ? form.division : null,
+        teacher_id: form.teacher_id || null,
+        // La portada se edita aparte: mantener la que ya tenía
+        image_url: editing?.image_url || null,
+      };
+      const res = await fetch(editing ? `/api/admin/subjects/${editing.id}` : "/api/admin/subjects", {
+        method: editing ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || "No se pudo guardar la materia");
+
+      setModalOpen(false);
+      setNotice({ type: "ok", text: editing ? "Materia actualizada." : "Materia creada." });
+      if (!editing) {
+        setYear(form.year);
+        setDivision("all");
       }
+      loadSubjects();
+    } catch (err: any) {
+      setFormError(err?.message || "No se pudo guardar la materia");
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-      </div>
-    );
-  }
+  const deleteSubject = async (subject: Subject) => {
+    if (!confirm(`¿Eliminar "${subject.name}" (${courseLabel(subject)})? Deja de verse en el campus.`)) return;
+    try {
+      const res = await fetch(`/api/subjects/${subject.id}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || "No se pudo eliminar la materia");
+      setSubjects((prev) => prev.filter((s) => s.id !== subject.id));
+      setNotice({ type: "ok", text: "Materia eliminada." });
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "No se pudo eliminar la materia" });
+    }
+  };
+
+  const chip = (active: boolean) =>
+    `shrink-0 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
+      active ? "bg-[#4c0519] text-amber-300 shadow-sm" : "text-slate-600 hover:bg-slate-100"
+    }`;
 
   return (
-    <div className="p-4 sm:p-6 bg-gradient-to-br from-blue-50 via-white to-purple-50 min-h-screen">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-6 sm:mb-8">
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-2">
-            Gestión de Materias
-          </h1>
-          <p className="text-gray-600 text-sm sm:text-base">
-            Administra las materias del campus, asigna profesores y configura
-            años académicos
+    <div className="mx-auto w-full max-w-[1600px] space-y-6 p-4 sm:p-6">
+      {/* Encabezado */}
+      <header className="flex flex-col gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800">Materias</h1>
+          <p className="text-sm text-slate-500">
+            {subjects.length} materias en {courseCount} cursos
+            {unassignedCount > 0 && (
+              <>
+                {" · "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOnlyUnassigned(true);
+                    setYear("all");
+                  }}
+                  className="font-semibold text-amber-700 hover:underline"
+                >
+                  {unassignedCount === 1 ? "1 sin profesor" : `${unassignedCount} sin profesor`}
+                </button>
+              </>
+            )}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={openCreate}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-yellow-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-yellow-700"
+        >
+          <Plus className="h-4 w-4" /> Nueva materia
+        </button>
+      </header>
 
-        {/* Stats Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-6 mb-6 sm:mb-8">
-          <div className="bg-white/80 backdrop-blur-sm rounded-lg p-4 sm:p-6 border border-gray-100 shadow-sm">
-            <div className="flex items-center">
-              <div className="p-2 bg-blue-100 rounded-md">
-                <FiBook className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" />
-              </div>
-              <div className="ml-3 sm:ml-4">
-                <p className="text-xs sm:text-sm font-medium text-gray-500">
-                  Total Materias
-                </p>
-                <p className="text-lg sm:text-2xl font-semibold text-gray-900">
-                  {subjects.length}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white/80 backdrop-blur-sm rounded-lg p-4 sm:p-6 border border-gray-100 shadow-sm">
-            <div className="flex items-center">
-              <div className="p-2 bg-green-100 rounded-md">
-                <FiUser className="w-5 h-5 sm:w-6 sm:h-6 text-green-600" />
-              </div>
-              <div className="ml-3 sm:ml-4">
-                <p className="text-xs sm:text-sm font-medium text-gray-500">
-                  Con Profesor
-                </p>
-                <p className="text-lg sm:text-2xl font-semibold text-gray-900">
-                  {subjects.filter((s) => s.teacher_id).length}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white/80 backdrop-blur-sm rounded-lg p-4 sm:p-6 border border-gray-100 shadow-sm">
-            <div className="flex items-center">
-              <div className="p-2 bg-yellow-100 rounded-md">
-                <FiCalendar className="w-5 h-5 sm:w-6 sm:h-6 text-yellow-600" />
-              </div>
-              <div className="ml-3 sm:ml-4">
-                <p className="text-xs sm:text-sm font-medium text-gray-500">
-                  Años Activos
-                </p>
-                <p className="text-lg sm:text-2xl font-semibold text-gray-900">
-                  {new Set(subjects.map((s) => s.year)).size}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white/80 backdrop-blur-sm rounded-lg p-4 sm:p-6 border border-gray-100 shadow-sm">
-            <div className="flex items-center">
-              <div className="p-2 bg-purple-100 rounded-md">
-                <FiBook className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" />
-              </div>
-              <div className="ml-3 sm:ml-4">
-                <p className="text-xs sm:text-sm font-medium text-gray-500">
-                  Sin Asignar
-                </p>
-                <p className="text-lg sm:text-2xl font-semibold text-gray-900">
-                  {subjects.filter((s) => !s.teacher_id).length}
-                </p>
-              </div>
-            </div>
-          </div>
+      {notice && (
+        <div
+          className={`rounded-xl border px-4 py-2.5 text-sm font-medium ${
+            notice.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-700"
+          }`}
+        >
+          {notice.text}
         </div>
+      )}
 
-        {/* Controls */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
-          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 w-full sm:w-auto">
-            <input
-              type="text"
-              placeholder="Buscar materias..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-64"
-            />
+      <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {/* Filtros */}
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="-mx-1 flex gap-1 overflow-x-auto px-1" role="tablist" aria-label="Año">
+            <button type="button" className={chip(year === "all" && !searching)} onClick={() => setYear("all")}>
+              Todos
+            </button>
+            {YEARS.map((y) => (
+              <button
+                key={y}
+                type="button"
+                className={chip(year === y && !searching)}
+                onClick={() => setYear(y)}
+              >
+                {y}° año
+                <span className={`ml-1.5 text-xs ${year === y && !searching ? "text-amber-200/80" : "text-slate-400"}`}>
+                  {countByYear.get(y) || 0}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <select
-              value={selectedYear}
-              onChange={(e) =>
-                setSelectedYear(
-                  e.target.value === "all" ? "all" : parseInt(e.target.value)
-                )
-              }
-              className="px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">Todos los años</option>
-              {[1, 2, 3, 4, 5, 6].map((year) => (
-                <option key={year} value={year}>
-                  {year}°
-                </option>
-              ))}
-            </select>
-            <select
-              value={selectedDivision}
-              onChange={(e) => setSelectedDivision(e.target.value)}
-              className="px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              value={division}
+              onChange={(e) => setDivision(e.target.value)}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 outline-none focus:border-yellow-400"
+              aria-label="División"
             >
               <option value="all">Todas las divisiones</option>
               <option value="A">División A</option>
               <option value="B">División B</option>
-              <option value="sin-division">Sin división (5°-6°)</option>
+              <option value="">Sin división (5° y 6°)</option>
             </select>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar materia, código o profesor"
+                className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none transition focus:border-yellow-400 focus:ring-4 focus:ring-yellow-100 sm:w-72"
+              />
+            </div>
           </div>
-          <button
-            onClick={handleCreateSubject}
-            className="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-4 py-2 rounded-md hover:from-blue-600 hover:to-blue-700 flex items-center space-x-2 w-full sm:w-auto justify-center"
-          >
-            <FiPlus className="w-4 h-4" />
-            <span>Nueva Materia</span>
-          </button>
         </div>
 
-        {/* Table */}
-        <div className="bg-white/80 backdrop-blur-sm rounded-lg shadow-sm border border-gray-100 overflow-hidden">
-          {loading ? (
-            <div className="flex items-center justify-center h-64">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-            </div>
-          ) : filteredSubjects.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-64 p-4">
-              <FiBook className="w-8 h-8 sm:w-12 sm:h-12 text-gray-400 mb-4" />
-              <h3 className="text-base sm:text-lg font-medium text-gray-900 mb-2 text-center">
-                {subjects.length === 0
-                  ? "No hay materias creadas"
-                  : "No se encontraron materias"}
-              </h3>
-              <p className="text-gray-500 text-center max-w-md text-sm sm:text-base">
-                {subjects.length === 0
-                  ? "Comienza creando tu primera materia para el campus virtual"
-                  : "Intenta ajustar los filtros de búsqueda"}
-              </p>
-              {subjects.length === 0 && (
-                <button
-                  onClick={handleCreateSubject}
-                  className="mt-4 bg-gradient-to-r from-blue-500 to-blue-600 text-white px-4 py-2 rounded-md hover:from-blue-600 hover:to-blue-700 flex items-center space-x-2 text-sm sm:text-base"
-                >
-                  <FiPlus className="w-4 h-4" />
-                  <span>Crear Primera Materia</span>
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50/80">
-                  <tr>
-                    <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Materia
-                    </th>
-                    <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden sm:table-cell">
-                      Código
-                    </th>
-                    <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Año/División
-                    </th>
-                    <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">
-                      Profesor
-                    </th>
-                    <th className="px-3 sm:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Acciones
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white/50 divide-y divide-gray-200">
-                  {filteredSubjects.map((subject) => (
-                    <tr key={subject.id} className="hover:bg-gray-50/50">
-                      <td className="px-3 sm:px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center">
-                          {subject.image_url && (
-                            <img
-                              src={subject.image_url}
-                              alt={subject.name}
-                              className="w-8 h-8 sm:w-10 sm:h-10 rounded-md object-cover mr-2 sm:mr-3"
-                              onError={(e) => {
-                                e.currentTarget.src =
-                                  "/images/subjects/default.svg";
-                              }}
-                            />
-                          )}
-                          {/* Botón editor para admins */}
-                          <div className="ml-1">
-                            {/* Import dinámica del editor */}
-                            <SubjectImageEditor
-                              subjectId={subject.id}
-                              currentImage={subject.image_url || ""}
-                              canEdit={true}
-                              onUpdated={(newUrl: string) => {
-                                // Actualizar en memoria para reflejar el cambio en la tabla
-                                setSubjects((prev) =>
-                                  prev.map((s) => (s.id === subject.id ? { ...s, image_url: newUrl } : s))
-                                );
-                                // Si estamos editando esta materia en el modal, sincronizar
-                                if (editingSubject && editingSubject.id === subject.id) {
-                                  setEditingSubject({ ...editingSubject, image_url: newUrl });
-                                }
-                              }}
-                            />
-                          </div>
-                          <div>
-                            <div className="text-xs sm:text-sm font-medium text-gray-900">
-                              {subject.name}
-                            </div>
-                            {subject.description && (
-                              <div className="text-xs text-gray-500 truncate max-w-xs sm:hidden">
-                                {subject.description}
-                              </div>
-                            )}
-                            <div className="text-xs text-gray-500 sm:hidden">
-                              {subject.code}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3 sm:px-6 py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900 hidden sm:table-cell">
-                        {subject.code}
-                      </td>
-                      <td className="px-3 sm:px-6 py-4 whitespace-nowrap">
-                        <div className="flex flex-col">
-                          <span className="inline-flex px-1 sm:px-2 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">
-                            {subject.year}°
-                          </span>
-                          {subject.division && (
-                            <span className="inline-flex px-1 sm:px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800 mt-1">
-                              Div. {subject.division}
+        {(onlyUnassigned || searching) && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5 text-sm text-slate-500">
+            {searching && <span>Buscando en todos los años · {filtered.length} resultados</span>}
+            {onlyUnassigned && (
+              <button
+                type="button"
+                onClick={() => setOnlyUnassigned(false)}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800"
+              >
+                Solo sin profesor <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Tabla */}
+        {loading ? (
+          <div className="flex h-64 items-center justify-center">
+            <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-yellow-600" />
+          </div>
+        ) : loadError ? (
+          <div className="flex h-64 flex-col items-center justify-center gap-3 text-center">
+            <p className="text-sm text-rose-700">{loadError}</p>
+            <button
+              type="button"
+              onClick={loadSubjects}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Reintentar
+            </button>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="flex h-64 flex-col items-center justify-center gap-2 px-4 text-center">
+            <BookOpen className="h-8 w-8 text-slate-300" />
+            <p className="font-medium text-slate-700">
+              {subjects.length === 0 ? "Todavía no hay materias" : "No hay materias con estos filtros"}
+            </p>
+            {subjects.length === 0 && (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="mt-2 rounded-xl bg-yellow-600 px-4 py-2 text-sm font-semibold text-white hover:bg-yellow-700"
+              >
+                Crear la primera
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3">Materia</th>
+                  <th className="px-4 py-3">Curso</th>
+                  <th className="hidden px-4 py-3 md:table-cell">Profesor</th>
+                  <th className="px-4 py-3 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((subject) => (
+                  <tr key={subject.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <SubjectCover
+                          imageUrl={subject.image_url}
+                          cover={subject.cover_settings}
+                          coverKey={subject.id}
+                          variant="card"
+                          className="h-10 w-16 shrink-0 rounded-lg"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-slate-900">{subject.name}</p>
+                          <p className="text-xs uppercase text-slate-400">
+                            {subject.code}
+                            <span className="normal-case md:hidden">
+                              {" · "}
+                              {subject.teacher?.name || "Sin profesor"}
                             </span>
-                          )}
-                          {!subject.division &&
-                            yearHasDivisions(subject.year) && (
-                              <span className="inline-flex px-1 sm:px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-600 mt-1">
-                                Sin división
-                              </span>
-                            )}
+                          </p>
                         </div>
-                      </td>
-                      <td className="px-3 sm:px-6 py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900 hidden md:table-cell">
-                        {subject.teacher?.name || (
-                          <span className="text-gray-400 italic">
-                            Sin asignar
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 sm:px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                        <div className="flex justify-end space-x-1 sm:space-x-2">
-                          <button
-                            onClick={() => handleEditSubject(subject)}
-                            className="text-blue-600 hover:text-blue-900 p-1"
-                          >
-                            <FiEdit className="w-3 h-3 sm:w-4 sm:h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteSubject(subject.id)}
-                            className="text-red-600 hover:text-red-900 p-1"
-                          >
-                            <FiTrash2 className="w-3 h-3 sm:w-4 sm:h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
+                        {courseLabel(subject)}
+                      </span>
+                    </td>
+                    <td className="hidden px-4 py-3 md:table-cell">
+                      {subject.teacher?.name ? (
+                        <span className="text-slate-700">{subject.teacher.name}</span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                          <UserX className="h-3.5 w-3.5" /> Sin asignar
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <div className="flex items-center justify-end gap-0.5">
+                        <Link
+                          href={`/campus/subjects/${subject.id}`}
+                          title="Ver materia"
+                          aria-label="Ver materia"
+                          className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Link>
+                        <SubjectImageEditor
+                          trigger="icon"
+                          subjectId={subject.id}
+                          subjectName={subject.name}
+                          currentImage={subject.image_url || ""}
+                          currentCover={subject.cover_settings}
+                          canEdit
+                          onUpdated={(newUrl, cover) =>
+                            setSubjects((prev) =>
+                              prev.map((s) =>
+                                s.id === subject.id
+                                  ? { ...s, image_url: newUrl || undefined, cover_settings: cover }
+                                  : s
+                              )
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() => openEdit(subject)}
+                          title="Editar"
+                          aria-label="Editar"
+                          className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteSubject(subject)}
+                          title="Eliminar"
+                          aria-label="Eliminar"
+                          className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
-        {/* Modal */}
-        <EditSubjectModal
-          isOpen={showModal}
-          onClose={() => setShowModal(false)}
-          onSave={handleSaveSubject}
-          subject={editingSubject}
+      {modalOpen && (
+        <SubjectFormModal
+          subject={editing}
           teachers={teachers}
+          saving={saving}
+          error={formError}
+          onClose={() => setModalOpen(false)}
+          onSave={saveSubject}
         />
-
-        {/* Botón de prueba - solo para desarrollo */}
-        <div className="fixed bottom-4 right-4 z-[10000]">
-          <button
-            onClick={() => {
-              console.log("Abriendo modal de prueba");
-              setShowModal(true);
-              setEditingSubject(null);
-            }}
-            className="bg-blue-500 text-white px-4 py-2 rounded-lg shadow-lg hover:bg-blue-600 transition-colors text-sm"
-          >
-            + Nueva
-          </button>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

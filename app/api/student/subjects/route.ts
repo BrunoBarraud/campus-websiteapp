@@ -29,17 +29,7 @@ export async function GET(_request: NextRequest) {
     const { data: subjects, error: subjectsError } = await supabaseAdmin
       .from("subjects")
       .select(`
-        id,
-        name,
-        code,
-        description,
-        year,
-        division,
-        teacher_id,
-        image_url,
-        is_active,
-        created_at,
-        updated_at,
+        *,
         teacher:users!teacher_id(
           id,
           name,

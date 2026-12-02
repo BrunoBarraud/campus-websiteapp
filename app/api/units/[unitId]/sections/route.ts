@@ -1,20 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/app/lib/supabaseClient";
-import { requireRole } from "@/app/lib/auth";
+import {
+  requireSession,
+  canManageSubject,
+  canViewSubject,
+} from "@/app/lib/auth/routeGuards";
 import { v4 as uuidv4 } from "uuid";
 import { getUnitSections } from "@/app/lib/subjects/unitSections";
+
+// Devuelve el subject_id de la unidad (o null si no existe)
+async function getUnitSubjectId(unitId: string): Promise<string | null> {
+  const { data } = await supabaseAdmin
+    .from("subject_units")
+    .select("subject_id")
+    .eq("id", unitId)
+    .maybeSingle();
+  return data?.subject_id ?? null;
+}
 
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ unitId: string }> }
 ) {
   try {
+    const guard = await requireSession();
+    if (!guard.ok) return guard.response;
+
     const { unitId } = await context.params;
     if (!unitId) {
       return NextResponse.json(
         { error: "Falta el ID de la unidad" },
         { status: 400 }
       );
+    }
+
+    const subjectId = await getUnitSubjectId(unitId);
+    if (!subjectId) {
+      return NextResponse.json({ error: "Unidad no encontrada" }, { status: 404 });
+    }
+
+    // Solo quien tiene acceso a la materia (profe, alumno inscripto, admin o directivo)
+    if (guard.user.role !== "admin_director" && !(await canViewSubject(guard.user, subjectId))) {
+      return NextResponse.json({ error: "No tenés acceso a esta materia" }, { status: 403 });
     }
 
     const sections = await getUnitSections(unitId);
@@ -33,7 +60,9 @@ export async function POST(
   context: { params: Promise<{ unitId: string }> }
 ) {
   try {
-    const user = await requireRole(["teacher", "admin"]);
+    const guard = await requireSession(["teacher", "admin"]);
+    if (!guard.ok) return guard.response;
+    const user = guard.user;
     const { unitId } = await context.params;
 
     if (!unitId) {
@@ -53,6 +82,14 @@ export async function POST(
       return NextResponse.json(
         { error: "Unidad no encontrada" },
         { status: 404 }
+      );
+    }
+
+    // Solo el profesor de la materia (o un admin) puede agregar contenido
+    if (!(await canManageSubject(user, unitData.subject_id))) {
+      return NextResponse.json(
+        { error: "No sos el profesor de esta materia" },
+        { status: 403 }
       );
     }
 
@@ -76,6 +113,17 @@ export async function POST(
         { error: "Tipo de contenido no válido" },
         { status: 400 }
       );
+    }
+
+    // Validar la fecha ANTES de subir archivos o insertar, para no dejar contenido huérfano
+    if (content_type === "assignment") {
+      const dueDateRaw = formData.get("due_date") as string | null;
+      if (dueDateRaw && new Date(dueDateRaw) < new Date()) {
+        return NextResponse.json(
+          { error: "La fecha de vencimiento no puede ser anterior a la fecha actual" },
+          { status: 400 }
+        );
+      }
     }
 
     let file_url = null;
@@ -138,13 +186,6 @@ export async function POST(
       const due_date = formData.get("due_date") as string | null;
       const is_active = formData.get("is_active") === "true";
 
-      if (due_date && new Date(due_date) < new Date()) {
-        return NextResponse.json(
-          { error: "La fecha de vencimiento no puede ser anterior a la fecha actual" },
-          { status: 400 }
-        );
-      }
-
       const { error: assignmentError } = await supabaseAdmin
         .from("assignments")
         .insert({
@@ -159,9 +200,11 @@ export async function POST(
         });
 
       if (assignmentError) {
+        // Deshacer el contenido recién creado para no dejarlo huérfano
+        await supabaseAdmin.from("subject_content").delete().eq("id", newContent.id);
         return NextResponse.json(
           {
-            error: "Se creó el contenido, pero falló al crear la tarea asociada.",
+            error: "No se pudo crear la tarea asociada.",
             detalle: assignmentError.message,
           },
           { status: 500 }
@@ -178,12 +221,6 @@ export async function POST(
 
     return NextResponse.json(newContent, { status: 201 });
   } catch (error: any) {
-    if (error?.message?.includes("User role")) {
-      return NextResponse.json(
-        { error: "No tienes permiso para realizar esta acción" },
-        { status: 403 }
-      );
-    }
     return NextResponse.json(
       { error: "Error interno del servidor", detalle: error?.message },
       { status: 500 }
@@ -196,7 +233,8 @@ export async function DELETE(
   context: { params: Promise<{ unitId: string }> }
 ) {
   try {
-    await requireRole(["teacher", "admin"]);
+    const guard = await requireSession(["teacher", "admin"]);
+    if (!guard.ok) return guard.response;
     const { unitId } = await context.params;
     const { searchParams } = new URL(request.url);
     const subjectContentId = searchParams.get("assignmentId");
@@ -208,10 +246,20 @@ export async function DELETE(
       );
     }
 
+    const subjectId = await getUnitSubjectId(unitId);
+    if (!subjectId || !(await canManageSubject(guard.user, subjectId))) {
+      return NextResponse.json(
+        { error: "No sos el profesor de esta materia" },
+        { status: 403 }
+      );
+    }
+
+    // El contenido tiene que pertenecer a esta unidad
     const { data: contentData, error: contentFetchError } = await supabaseAdmin
       .from("subject_content")
       .select("id, content_type")
       .eq("id", subjectContentId)
+      .eq("unit_id", unitId)
       .single();
 
     if (contentFetchError || !contentData) {
@@ -222,6 +270,20 @@ export async function DELETE(
     }
 
     if (contentData.content_type === "assignment") {
+      // Primero las entregas de esa tarea (dependen de ella por clave foránea)
+      const { data: linkedAssignments } = await supabaseAdmin
+        .from("assignments")
+        .select("id")
+        .eq("subject_content_id", subjectContentId);
+
+      const linkedIds = (linkedAssignments || []).map((a: { id: string }) => a.id);
+      if (linkedIds.length > 0) {
+        await supabaseAdmin
+          .from("assignment_submissions")
+          .delete()
+          .in("assignment_id", linkedIds);
+      }
+
       const { error: assignmentDeleteError } = await supabaseAdmin
         .from("assignments")
         .delete()

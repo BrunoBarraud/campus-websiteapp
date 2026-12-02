@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import CourseCard from "../../../components/dashboard/CourseCard";
 import { User, Subject, CalendarEvent } from "@/app/lib/types";
-import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { BookOpen, Search } from "lucide-react";
 
 interface UpcomingAssignment {
   id: string;
@@ -27,10 +27,8 @@ const DashboardPage = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [nextEvents, setNextEvents] = useState<CalendarEvent[]>([]);
-  const [upcomingAssignmentsCount, setUpcomingAssignmentsCount] = useState(0);
+  const [, setUpcomingAssignmentsCount] = useState(0);
   const [upcomingAssignments, setUpcomingAssignments] = useState<UpcomingAssignment[]>([]);
-  const [currentPage, setCurrentPage] = useState(0);
-  const [itemsPerPage, setItemsPerPage] = useState(3);
   const dataLoadedRef = useRef(false);
 
   const formatShortDate = (iso: string) => {
@@ -38,24 +36,6 @@ const DashboardPage = () => {
     if (Number.isNaN(date.getTime())) return "";
     return date.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" });
   };
-
-  useEffect(() => {
-    const updateItemsPerPage = () => {
-      if (window.innerWidth >= 1536) {
-        setItemsPerPage(4);
-      } else if (window.innerWidth >= 1024) {
-        setItemsPerPage(3);
-      } else if (window.innerWidth >= 640) {
-        setItemsPerPage(2);
-      } else {
-        setItemsPerPage(1);
-      }
-    };
-
-    updateItemsPerPage();
-    window.addEventListener("resize", updateItemsPerPage);
-    return () => window.removeEventListener("resize", updateItemsPerPage);
-  }, []);
 
   useEffect(() => {
     if (!user || user.role !== "student" || !user.year || !subjects.length) {
@@ -169,6 +149,15 @@ const DashboardPage = () => {
     fetchData();
   }, [session, status, router, user]);
 
+  // Primer nombre con mayúscula inicial. En la base los nombres pueden venir como
+  // "Apellido, Nombres" (ej: "Barraud, Macarena Geraldine") o "MACARENA BARRAUD".
+  const fullName = user?.name?.trim() || "";
+  const givenNames = fullName.includes(",") ? fullName.split(",")[1] : fullName;
+  const rawFirstName = givenNames.trim().split(/\s+/)[0] || "";
+  const firstName = rawFirstName
+    ? rawFirstName.charAt(0).toUpperCase() + rawFirstName.slice(1).toLowerCase()
+    : "";
+
   const userYear = user?.year;
   const userRole = user?.role;
   const userApprovalStatus = (user as User & { approval_status?: string } | null)?.approval_status;
@@ -204,22 +193,53 @@ const DashboardPage = () => {
         return haystack.includes(normalizedSearch);
       });
 
-  const totalPages = Math.max(1, Math.ceil(filteredSubjects.length / itemsPerPage));
+  // Profesores y admins ven sus materias agrupadas por año (3° año, 4° año...),
+  // ordenadas por división y nombre. Los alumnos tienen un solo año: lista simple.
+  const groupByYear = userRole !== "student";
+  const subjectGroups = useMemo(() => {
+    const sorted = [...filteredSubjects].sort(
+      (a, b) =>
+        (a.year ?? 99) - (b.year ?? 99) ||
+        (a.division ?? "").localeCompare(b.division ?? "") ||
+        a.name.localeCompare(b.name, "es")
+    );
 
-  useEffect(() => {
-    setCurrentPage(0);
-  }, [searchTerm, itemsPerPage]);
+    if (!groupByYear) return [{ key: "all", label: null as string | null, items: sorted }];
 
-  useEffect(() => {
-    if (currentPage > totalPages - 1) {
-      setCurrentPage(Math.max(0, totalPages - 1));
+    const groups = new Map<string, { key: string; label: string | null; items: Subject[] }>();
+    for (const subject of sorted) {
+      const key = subject.year ? String(subject.year) : "sin-año";
+      if (!groups.has(key)) {
+        groups.set(key, { key, label: subject.year ? `${subject.year}° año` : "Sin año asignado", items: [] });
+      }
+      groups.get(key)!.items.push(subject);
     }
-  }, [currentPage, totalPages]);
+    return Array.from(groups.values());
+  }, [filteredSubjects, groupByYear]);
 
-  const visibleSubjects = useMemo(() => {
-    const start = currentPage * itemsPerPage;
-    return filteredSubjects.slice(start, start + itemsPerPage);
-  }, [currentPage, filteredSubjects, itemsPerPage]);
+  // Con muchas materias (admin: más de 100) mostrar un año por vez, con pestañas.
+  // Mientras se busca se muestran todos los resultados.
+  const useYearTabs = groupByYear && subjectGroups.length > 1 && subjects.length > 12 && !normalizedSearch;
+  const [activeYear, setActiveYear] = useState<string | null>(null);
+  const [activeDivision, setActiveDivision] = useState<string>("all");
+  const currentGroup = useYearTabs
+    ? subjectGroups.find((g) => g.key === activeYear) ?? subjectGroups[0]
+    : null;
+  const divisionsInYear = currentGroup
+    ? Array.from(new Set(currentGroup.items.map((s) => s.division).filter(Boolean) as string[])).sort()
+    : [];
+  const visibleGroups = currentGroup
+    ? [
+        {
+          ...currentGroup,
+          label: null,
+          items:
+            activeDivision === "all"
+              ? currentGroup.items
+              : currentGroup.items.filter((s) => s.division === activeDivision),
+        },
+      ]
+    : subjectGroups;
 
   if (status !== "loading" && !loading && user !== null && userRole === "student" && !userYear) {
     return (
@@ -272,7 +292,7 @@ const DashboardPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="bg-slate-50">
       {isPendingApproval && (
         <div className="border-b border-amber-200 bg-amber-50 px-6 py-3">
           <div className="mx-auto max-w-7xl text-sm text-amber-800">
@@ -282,13 +302,19 @@ const DashboardPage = () => {
         </div>
       )}
 
-      <div className="mx-auto max-w-7xl">
-        <header className="sticky top-0 z-30 border-b border-slate-200 bg-slate-50/95 px-4 py-4 backdrop-blur-sm sm:px-6">
+      <div className="mx-auto w-full max-w-[1600px]">
+        <header className="border-b border-slate-200 px-4 py-4 sm:px-6">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
-              <h2 className="text-2xl font-bold text-slate-800">Dashboard</h2>
+              <h2 className="text-2xl font-bold text-slate-800">
+                {firstName ? `Hola, ${firstName}` : "Inicio"}
+              </h2>
               <p className="text-sm text-slate-500">
-                {user?.role === "student" ? "Tus cursos al frente, sin scroll largo." : "Todas las materias"}
+                {user?.role === "student"
+                  ? "Tus materias y las próximas entregas."
+                  : user?.role === "teacher"
+                    ? "Las materias que dictás este año."
+                    : "Todas las materias del campus."}
               </p>
             </div>
 
@@ -320,60 +346,6 @@ const DashboardPage = () => {
         </header>
 
         <div className="space-y-5 p-4 sm:p-6">
-          <section className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm">
-              <BookOpen className="h-4 w-4 text-yellow-700" />
-              <span className="font-semibold text-slate-900">{subjects.length}</span>
-              <span className="text-slate-500">materias</span>
-            </div>
-
-            {user?.role === "student" && (
-              <>
-                <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm">
-                  <CalendarDays className="h-4 w-4 text-slate-600" />
-                  <span className="font-semibold text-slate-900">{nextEvents.length}</span>
-                  <span className="text-slate-500">eventos</span>
-                </div>
-                <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm">
-                  <span className="font-semibold text-slate-900">{upcomingAssignmentsCount}</span>
-                  <span className="text-slate-500">entregas</span>
-                </div>
-              </>
-            )}
-
-            {(user?.role === "admin" || user?.role === "admin_director") && (
-              <>
-                <Link
-                  href="/campus/admin"
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-yellow-200 hover:text-yellow-700"
-                >
-                  Panel admin
-                </Link>
-                <Link
-                  href="/campus/admin/support"
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-yellow-200 hover:text-yellow-700"
-                >
-                  Soporte
-                </Link>
-              </>
-            )}
-
-            {user?.role === "teacher" && (
-              <Link
-                href="/campus/teacher/subjects"
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-yellow-200 hover:text-yellow-700"
-              >
-                Mis materias
-              </Link>
-            )}
-
-            <Link
-              href="/campus/calendar"
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-yellow-200 hover:text-yellow-700"
-            >
-              Calendario
-            </Link>
-          </section>
 
           {user?.role === "student" && upcomingAssignments.length > 0 && (
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -419,52 +391,69 @@ const DashboardPage = () => {
           )}
 
           <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-            <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="text-xl font-semibold text-slate-900">Cursos</h3>
+            <div className="flex items-baseline justify-between gap-3 border-b border-slate-100 pb-4">
+              <h3 className="text-xl font-semibold text-slate-900">
+                {userRole === "teacher" || userRole === "student" ? "Mis materias" : "Materias"}
+              </h3>
+              {normalizedSearch && (
                 <p className="text-sm text-slate-500">
-                  {filteredSubjects.length} visibles de {subjects.length} materias
+                  {filteredSubjects.length === 1
+                    ? "1 resultado"
+                    : `${filteredSubjects.length} resultados`}
                 </p>
-              </div>
-
-              {filteredSubjects.length > itemsPerPage && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((prev) => Math.max(0, prev - 1))}
-                    disabled={currentPage === 0}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                    aria-label="Página anterior"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-
-                  <div className="flex items-center gap-1.5">
-                    {Array.from({ length: totalPages }).map((_, index) => (
-                      <button
-                        key={index}
-                        type="button"
-                        onClick={() => setCurrentPage(index)}
-                        className={`h-2.5 rounded-full transition-all ${
-                          index === currentPage ? "w-6 bg-yellow-600" : "w-2.5 bg-slate-200 hover:bg-slate-300"
-                        }`}
-                        aria-label={`Ir a la página ${index + 1}`}
-                      />
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage((prev) => Math.min(totalPages - 1, prev + 1))}
-                    disabled={currentPage >= totalPages - 1}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                    aria-label="Página siguiente"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
               )}
             </div>
+
+            {useYearTabs && currentGroup && (
+              <div className="flex flex-col gap-3 border-b border-slate-100 py-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="-mx-1 flex gap-1 overflow-x-auto px-1" role="tablist" aria-label="Año">
+                  {subjectGroups.map((group) => {
+                    const active = group.key === currentGroup.key;
+                    return (
+                      <button
+                        key={group.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setActiveYear(group.key);
+                          setActiveDivision("all");
+                        }}
+                        className={`shrink-0 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                          active
+                            ? "bg-[#4c0519] text-amber-300 shadow-sm"
+                            : "text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        {group.label}
+                        <span className={`ml-2 text-xs ${active ? "text-amber-200/80" : "text-slate-400"}`}>
+                          {group.items.length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {divisionsInYear.length > 1 && (
+                  <div className="flex gap-1 rounded-xl bg-slate-100 p-1 text-sm">
+                    {["all", ...divisionsInYear].map((division) => (
+                      <button
+                        key={division}
+                        type="button"
+                        onClick={() => setActiveDivision(division)}
+                        className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                          activeDivision === division
+                            ? "bg-white text-slate-900 shadow-sm"
+                            : "text-slate-500 hover:text-slate-800"
+                        }`}
+                      >
+                        {division === "all" ? "Todas" : `División ${division}`}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {filteredSubjects.length === 0 ? (
               <div className="flex min-h-[260px] flex-col items-center justify-center px-4 py-8 text-center">
@@ -477,10 +466,10 @@ const DashboardPage = () => {
                 <p className="mt-2 max-w-md text-sm text-slate-500">
                   {subjects.length === 0
                     ? user?.role === "admin"
-                      ? "Comienza creando materias para el campus virtual"
+                      ? "Comenzá creando materias para el campus virtual."
                       : user?.role === "teacher"
-                        ? "Contacta con el administrador para que te asigne materias"
-                        : "Las materias se mostrarán aquí cuando estén disponibles"
+                        ? "Pedile al administrador que te asigne materias."
+                        : "Las materias se van a mostrar acá cuando estén disponibles."
                     : "Probá con otro texto en el buscador."}
                 </p>
                 {getEmptyStateAction() && (
@@ -493,46 +482,35 @@ const DashboardPage = () => {
                 )}
               </div>
             ) : (
-              <div key={`${currentPage}-${itemsPerPage}`} className="animate-fadeIn pt-5">
-                <div
-                  className={`grid gap-4 ${
-                    itemsPerPage === 1
-                      ? "grid-cols-1"
-                      : itemsPerPage === 2
-                        ? "grid-cols-1 md:grid-cols-2"
-                        : itemsPerPage === 3
-                          ? "grid-cols-1 md:grid-cols-2 xl:grid-cols-3"
-                          : "grid-cols-1 md:grid-cols-2 xl:grid-cols-4"
-                  }`}
-                >
-                  {visibleSubjects.map((subject, index) => (
-                    <CourseCard
-                      key={`${subject.id}-${currentPage}`}
-                      course={{
-                        id: subject.id,
-                        title: subject.name,
-                        teacher: subject.teacher?.name || "Sin profesor",
-                        image: subject.image_url || "/images/subjects/default.svg",
-                        code: subject.code,
-                        year: subject.year,
-                        division: subject.division,
-                      }}
-                      delay={index + 1}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {filteredSubjects.length > itemsPerPage && (
-              <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-sm text-slate-500">
-                <span>
-                  Página <span className="font-semibold text-slate-900">{currentPage + 1}</span> de{" "}
-                  <span className="font-semibold text-slate-900">{totalPages}</span>
-                </span>
-                <span>
-                  Mostrando {visibleSubjects.length} de {filteredSubjects.length}
-                </span>
+              <div className="space-y-6 pt-5">
+                {visibleGroups.map((group) => (
+                  <div key={group.key}>
+                    {group.label && (
+                      <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.15em] text-slate-400">
+                        {group.label}
+                      </h4>
+                    )}
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                      {group.items.map((subject, index) => (
+                        <CourseCard
+                          key={subject.id}
+                          role={userRole}
+                          course={{
+                            id: subject.id,
+                            title: subject.name,
+                            teacher: subject.teacher?.name || "Sin profesor asignado",
+                            image: subject.image_url || "",
+                            cover: subject.cover_settings,
+                            code: subject.code,
+                            year: subject.year,
+                            division: subject.division,
+                          }}
+                          delay={index + 1}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </section>

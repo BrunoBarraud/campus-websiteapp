@@ -2,10 +2,18 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/app/lib/supabaseClient";
 import { cookies } from "next/headers";
+import { checkAdminAccess } from "@/app/lib/auth/adminCheck";
+import { auth } from "@/auth";
 
 export async function GET(request: Request) {
   try {
     console.log("📡 API subjects called");
+
+    // Requiere sesión: la lista incluye nombres y emails de los profesores
+    const session = await auth();
+    if (!session?.user) {
+      return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+    }
 
     // Obtener todas las cookies para debug
     const cookieStore = await cookies();
@@ -74,9 +82,14 @@ export async function GET(request: Request) {
   }
 }
 
-// POST - Crear nueva materia (temporal sin autenticación para testing)
+// POST - Crear nueva materia (solo admins)
 export async function POST(request: Request) {
   try {
+    const adminCheck = await checkAdminAccess();
+    if (!adminCheck.hasAccess) {
+      return adminCheck.response;
+    }
+
     console.log("📝 POST: Creando nueva materia");
 
     const { name, code, description, year, division, teacher_id, image_url } =

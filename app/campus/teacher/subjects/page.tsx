@@ -33,7 +33,7 @@ export default function TeacherSubjectsPage() {
     if (status === "loading") return;
 
     if (!session || session.user?.role !== "teacher") {
-      router.push("/campus/login");
+      router.push("/campus/auth/login");
       return;
     }
 

@@ -103,11 +103,24 @@ export async function GET() {
       lastUpdated: new Date().toISOString()
     };
 
+    // Materias activas (para la tarjeta "Materias" del panel de administración)
+    const { count: totalSubjects } = await supabaseAdmin
+      .from('subjects')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_active', true);
+
     console.log('✅ Estadísticas obtenidas exitosamente:', stats);
 
     return NextResponse.json({
       success: true,
-      data: stats
+      data: stats,
+      // Formato plano que usa el panel /campus/admin
+      totalUsers: stats.total,
+      activeUsers: stats.active,
+      totalStudents: stats.byRole.student,
+      totalTeachers: stats.byRole.teacher,
+      totalAdmins: stats.byRole.admin,
+      totalSubjects: totalSubjects || 0,
     });
 
   } catch (error) {

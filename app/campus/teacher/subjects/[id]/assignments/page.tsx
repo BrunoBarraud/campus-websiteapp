@@ -57,6 +57,16 @@ interface Unit {
   order_index: number;
 }
 
+// Convierte una fecha ISO (UTC) al formato "YYYY-MM-DDTHH:mm" en hora local,
+// que es lo que espera un <input type="datetime-local">.
+const toLocalDateTimeInput = (iso: string) => {
+  const date = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+};
+
 export default function TeacherAssignmentsPage({
   params,
 }: {
@@ -131,9 +141,15 @@ export default function TeacherAssignmentsPage({
         : `/api/subjects/${subjectId}/assignments`;
 
       const method = editingAssignment ? "PUT" : "POST";
+      // El input datetime-local está en hora local (Argentina); se manda en ISO/UTC
+      // para que el servidor (Vercel corre en UTC) guarde la hora correcta.
+      const payload = {
+        ...formData,
+        due_date: new Date(formData.due_date).toISOString(),
+      };
       const body = editingAssignment
-        ? { ...formData, id: editingAssignment.id }
-        : formData;
+        ? { ...payload, id: editingAssignment.id }
+        : payload;
 
       const response = await fetch(url, {
         method,
@@ -161,7 +177,8 @@ export default function TeacherAssignmentsPage({
         });
         fetchAssignments();
       } else {
-        toast.error("Error al guardar la tarea");
+        const errorData = await response.json().catch(() => null);
+        toast.error(errorData?.error || "Error al guardar la tarea");
       }
     } catch (error) {
       console.error("Error:", error);
@@ -174,10 +191,7 @@ export default function TeacherAssignmentsPage({
     setFormData({
       title: assignment.title,
       description: assignment.description,
-      due_date:
-        assignment.due_date.split("T")[0] +
-        "T" +
-        assignment.due_date.split("T")[1].substring(0, 5),
+      due_date: toLocalDateTimeInput(assignment.due_date),
       max_score: assignment.max_score,
       instructions: assignment.instructions || "",
       unit_id: assignment.unit_id || null,

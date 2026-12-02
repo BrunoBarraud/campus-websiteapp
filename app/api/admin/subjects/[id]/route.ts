@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/app/lib/supabaseClient';
 import { requireRole } from '@/app/lib/auth';
+import { syncSubjectEnrollments } from '@/app/lib/subjects/enrollments';
 
 // GET - Obtener una materia específica
 export async function GET(
@@ -102,6 +103,13 @@ export async function PUT(
       );
     }
 
+    // Datos actuales, para saber si cambió el curso (año/división)
+    const { data: previous } = await supabaseAdmin
+      .from('subjects')
+      .select('year, division, school_id')
+      .eq('id', id)
+      .single();
+
     // Verificar que el código no exista en otra materia
     const { data: existingSubject } = await supabaseAdmin
       .from('subjects')
@@ -167,6 +175,26 @@ export async function PUT(
         { error: 'Materia no encontrada' },
         { status: 404 }
       );
+    }
+
+    // Si cambió el curso, re-sincronizar quién está inscripto
+    const courseChanged =
+      !previous ||
+      Number(previous.year) !== Number(year) ||
+      (previous.division || null) !== (division || null);
+
+    if (courseChanged) {
+      try {
+        await syncSubjectEnrollments({
+          subjectId: id,
+          year: Number(year),
+          division: division || null,
+          schoolId: previous?.school_id ?? currentUser.school_id,
+          removeOthers: true,
+        });
+      } catch (enrollError) {
+        console.error('Error re-sincronizando inscripciones:', enrollError);
+      }
     }
 
     return NextResponse.json(data);

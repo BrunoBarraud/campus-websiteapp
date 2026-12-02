@@ -6,7 +6,8 @@ import { useRouter, useParams } from "next/navigation";
 import LoadingSpinner from "../../../../../components/ui/LoadingSpinner";
 import UnitAccordionStudent from "@/components/student/UnitAccordionStudent";
 import SubjectHeroCard from "@/components/subjects/SubjectHeroCard";
-import { CalendarDays, ListChecks, MessageSquare } from "lucide-react";
+import Link from "next/link";
+import { CalendarDays, ChevronRight, ListChecks, MessageSquare } from "lucide-react";
 
 interface Subject {
   id: string;
@@ -16,6 +17,7 @@ interface Subject {
   year: number;
   division?: string;
   image_url: string | null;
+  cover_settings?: unknown;
 }
 
 export default function StudentSubjectDetailPage() {
@@ -34,13 +36,14 @@ export default function StudentSubjectDetailPage() {
     if (status === "loading") return;
 
     if (!session || session.user?.role !== "student") {
-      router.push("/campus/login");
+      router.push("/campus/auth/login");
       return;
     }
 
     fetchSubject();
     fetchSummary();
-  }, [session, status, subjectId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, session?.user?.id, session?.user?.role, subjectId]);
 
   const fetchSubject = async () => {
     try {
@@ -130,7 +133,7 @@ export default function StudentSubjectDetailPage() {
             </button>
             <button
               onClick={fetchSubject}
-              className="flex-1 px-4 py-2 bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-lg hover:shadow-lg transition-all"
+              className="flex-1 px-4 py-2 bg-yellow-600 text-white rounded-lg hover:bg-yellow-700 transition-all"
             >
               Reintentar
             </button>
@@ -140,82 +143,74 @@ export default function StudentSubjectDetailPage() {
     );
   }
 
+  const teacherRaw = (subject as any)?.teacher;
+  const teacherName: string | null = Array.isArray(teacherRaw)
+    ? teacherRaw[0]?.name ?? null
+    : teacherRaw?.name ?? null;
+
+  const shortcuts = [
+    {
+      label: "Mis tareas",
+      detail: "Pendientes, entregadas y calificadas",
+      href: `/campus/student/subjects/${subjectId}/assignments`,
+      icon: ListChecks,
+    },
+    {
+      label: "Foros",
+      detail: "Preguntas y respuestas del curso",
+      href: `/campus/student/subjects/${subjectId}/forums`,
+      icon: MessageSquare,
+    },
+    {
+      label: "Calendario",
+      detail: "Vencimientos y eventos",
+      href: "/campus/calendar",
+      icon: CalendarDays,
+    },
+  ];
+
   return (
-    <div className="dashboard-page dashboard-stack font-sans text-slate-800">
+    <div className="dashboard-page font-sans text-slate-800">
       <SubjectHeroCard
         title={subject?.name || "Materia"}
-        teacher={null}
+        teacher={teacherName}
+        imageUrl={subject?.image_url}
+        cover={subject?.cover_settings}
+        coverKey={subjectId}
         progress={progress}
         nextDueLabel={nextDueLabel}
-        rightSlot={
-          <button
-            onClick={() => router.push(`/campus/student/subjects/${subjectId}/assignments`)}
-            className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold rounded-xl transition-colors border border-white/20"
-            type="button"
-          >
-            Ver tareas
-          </button>
-        }
       />
 
-      <div className="mx-auto mt-1 w-full max-w-4xl sm:mt-2">
-        <section className="app-panel">
-          <div className="mb-3">
-            <h3 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-500">
-              Accesos rapidos
-            </h3>
-          </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => router.push(`/campus/student/subjects/${subjectId}/assignments`)}
-            className="rounded-xl border border-slate-200 bg-white p-3.5 text-left shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50/40"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Tus tareas</p>
-                <p className="text-xs text-slate-500 mt-1">Ver pendientes, entregadas y calificadas</p>
-              </div>
-              <ListChecks className="w-5 h-5 text-indigo-600" />
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => router.push(`/campus/student/subjects/${subjectId}/forums`)}
-            className="rounded-xl border border-slate-200 bg-white p-3.5 text-left shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50/40"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Foros</p>
-                <p className="text-xs text-slate-500 mt-1">Hacer preguntas y seguir respuestas del curso</p>
-              </div>
-              <MessageSquare className="w-5 h-5 text-indigo-600" />
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => router.push("/campus/calendar")}
-            className="rounded-xl border border-slate-200 bg-white p-3.5 text-left shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50/40"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Calendario</p>
-                <p className="text-xs text-slate-500 mt-1">Consultar eventos y vencimientos del campus</p>
-              </div>
-              <CalendarDays className="w-5 h-5 text-indigo-600" />
-            </div>
-          </button>
-          </div>
+      <div className="mx-auto w-full max-w-5xl space-y-8">
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {shortcuts.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                className="group flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-yellow-300 hover:shadow-md"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#4c0519] text-amber-300">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-slate-900">{item.label}</span>
+                  <span className="block truncate text-xs text-slate-500">{item.detail}</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-yellow-700" />
+              </Link>
+            );
+          })}
         </section>
 
-        <div className="mb-3">
-          <h3 className="text-lg font-semibold text-slate-900">Unidades y materiales</h3>
-          <p className="text-sm text-slate-500">Revisa contenido, foros y tareas disponibles de la materia.</p>
-        </div>
-
-        <UnitAccordionStudent subjectId={subjectId} subjectName={subject?.name || ""} />
+        <section>
+          <div className="mb-4">
+            <h2 className="text-lg font-semibold text-slate-900">Unidades y materiales</h2>
+            <p className="text-sm text-slate-500">Contenido, foros y tareas de la materia.</p>
+          </div>
+          <UnitAccordionStudent subjectId={subjectId} subjectName={subject?.name || ""} />
+        </section>
       </div>
     </div>
   );

@@ -11,7 +11,7 @@ export default async function AdminSecurityPage() {
   const session = await auth();
   
   if (!session?.user) {
-    redirect('/campus/login');
+    redirect('/campus/auth/login');
   }
   
   // Verificar que el usuario es administrador
@@ -28,4 +28,4 @@ export default async function AdminSecurityPage() {
       </Suspense>
     </div>
   );
-}
+}

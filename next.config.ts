@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
   },
 
+  // Oculta el botón flotante "N" de Next.js en desarrollo
+  devIndicators: false,
+
   // Compresión y optimizaciones
   compress: true,
   poweredByHeader: false,
@@ -84,8 +87,13 @@ const nextConfig: NextConfig = {
 
 
 
-  // Headers para cache y seguridad
+  // Headers para cache y seguridad.
+  // Solo en producción: ahí los archivos de /_next/static llevan un hash en el nombre.
+  // En desarrollo los nombres NO cambian, y marcarlos como "immutable" por un año hace
+  // que el navegador siga usando versiones viejas aunque el código haya cambiado.
   async headers() {
+    if (process.env.NODE_ENV !== "production") return [];
+
     return [
       {
         source: "/_next/static/(.*)",
