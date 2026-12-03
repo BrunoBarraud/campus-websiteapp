@@ -215,7 +215,7 @@ Este proyecto está bajo la Licencia MIT. Ver `LICENSE` para más detalles.
 
 ## 👥 Equipo
 
-- **Bruno Ariel Barraud** - Desarrollador Full Stack & Profesor de Programación
+- **Bruno Ariel Barraud** - Desarrollador Full Stack
 - **Instituto Privado Dalmacio Vélez Sarsfield** - Cliente
 
 ## 📞 Soporte
